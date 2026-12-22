@@ -137,7 +137,8 @@ def _apply_schedule(fetch: DemoFetch, names: list[str], now: datetime) -> None:
         fetch.blank_after.pop(a, None)
 
 
-def _sim_now(store: Store, cfg: Config) -> Optional[datetime]:
+def sim_now(store: Store) -> Optional[datetime]:
+    """발표용 DB의 '지금' = 마지막으로 돌린 바퀴의 시각. 화면이 이 시각을 기준으로 그립니다."""
     row = store.conn.execute("SELECT MAX(called_at) FROM calls").fetchone()[0]
     return None if row is None else datetime.fromisoformat(row).astimezone(KST)
 
@@ -154,9 +155,9 @@ def inject_fault(cfg: Config, kind: str, station: str, store: Optional[Store] = 
     if station not in [s.name for s in cfg.stations]:
         raise ValueError(f"설정에 없는 측정소: {station}")
     store = store or open_demo_store(cfg)
-    if _sim_now(store, cfg) is None:
+    if sim_now(store) is None:
         replay_day(cfg, store=store, with_faults=False)
-    start = _sim_now(store, cfg)
+    start = sim_now(store)
     fetch = DemoFetch(cfg)
     runner = Runner(cfg, store, fetch=fetch, rng=random.Random(start.toordinal()))
 

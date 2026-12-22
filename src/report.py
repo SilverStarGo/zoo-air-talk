@@ -36,6 +36,9 @@ def _sheet(ws, header: list[str], rows: list[list], widths: list[int]) -> None:
         cell.font = Font(bold=True)
     for row in rows:
         ws.append(row)
+        for cell in ws[ws.max_row]:
+            if isinstance(cell.value, float):
+                cell.number_format = "0.0"  # 보이는 자리만 줄이고, 저장된 값은 그대로 둡니다
     # 마지막 줄 다음에 빈 줄 하나를 두고 출처를 적습니다.
     ws.cell(row=ws.max_row + 2, column=1, value=SOURCE)
     for i, width in enumerate(widths):

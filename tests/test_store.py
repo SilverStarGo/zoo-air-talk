@@ -124,3 +124,17 @@ def test_file_db_persists(tmp_path):
     s.upsert_records([Record("종로구", h(0), 1.0, 1.0, 1)])
     s.close()
     assert len(Store(path).records("종로구", h(0))) == 1
+
+
+def test_calls_from_db_keep_item_count_so_missing_check_is_not_fooled(store, cfg):
+    # DB에서 읽은 호출은 items가 비어 있어도 item_count로 결과 건수를 알 수 있어야 함
+    from src.checks import missing
+
+    store.add_call(CallResult("종로구", h(0), 200, 100.0, None, [{"a": 1}] * 24))
+    got = store.calls("종로구", h(0))
+    assert got[0].items == [] and got[0].item_count == 24
+    assert missing.check(got, [Record("종로구", h(0), 30.0, 15.0, 2)], h(0), cfg) is None
+    store.add_call(CallResult("종로구", h(1), 200, 100.0, None, []))
+    got = store.calls("종로구", h(0))
+    assert got[-1].item_count == 0
+    assert missing.check(got, [], h(1), cfg).evidence == {"reason": "empty"}

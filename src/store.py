@@ -85,7 +85,8 @@ class Store:
             f"SELECT * FROM calls WHERE station = ? AND {cond} ORDER BY called_at, id", [station, *args]
         ).fetchall()
         return [
-            CallResult(r["station"], _dt(r["called_at"]), r["status_code"], r["elapsed_ms"], r["error"], [], r["id"])
+            CallResult(r["station"], _dt(r["called_at"]), r["status_code"], r["elapsed_ms"], r["error"], [], r["id"],
+                       r["item_count"])
             for r in rows
         ]
 

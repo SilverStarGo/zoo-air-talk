@@ -37,6 +37,7 @@ class CallResult:
     error: Optional[str]
     items: list[dict] = field(default_factory=list)  # API 원본 항목 (response.body.items)
     id: Optional[int] = None  # DB에 저장된 뒤의 호출 번호
+    item_count: Optional[int] = None  # DB에서 읽은 호출의 항목 수 (그때 items는 비어 있음)
 
     @property
     def ok(self) -> bool:

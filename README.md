@@ -30,9 +30,27 @@ pip install -r requirements.txt
 
 **실제 수집** (에어코리아 인증키 필요, 키는 환경변수로만 받습니다. 설정 파일에 키를 쓰면 실행을 막습니다.)
 
+공공데이터포털은 같은 키를 두 모양으로 줍니다. **Decoding 키**(`%`가 없는 것)를 넣으세요. Encoding 키(`%2B`, `%3D` 같은 글자가 든 것)를 넣어도 프로그램이 Decoding 키로 되돌려 씁니다.
+
+Windows (PowerShell):
+
+```powershell
+$env:AIRKOREA_SERVICE_KEY = "발급받은 키"
+```
+
+Mac·Linux (bash):
+
 ```bash
 export AIRKOREA_SERVICE_KEY="발급받은 키"
 ```
+
+먼저 한 번만 불러서 연결을 확인합니다. 세 측정소의 응답이 화면에 나오고, 키는 출력되지 않습니다.
+
+```bash
+python -m src.collector --once
+```
+
+> HTTP 403이 나면 키 형식부터 확인하세요. 앞뒤 공백 없이 키 전체를 넣었는지, 발급 직후라 아직 키가 활성화되지 않았는지도 함께 봅니다.
 
 ```bash
 python -m src.main --once

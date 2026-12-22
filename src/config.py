@@ -4,6 +4,7 @@ from __future__ import annotations
 import os
 from dataclasses import dataclass, field
 from pathlib import Path
+from urllib.parse import unquote
 
 import yaml
 
@@ -86,8 +87,16 @@ def load_config(path: str | Path) -> Config:
 
 
 def get_service_key() -> str:
-    """환경변수에서 인증키를 읽습니다. 없으면 알기 쉬운 오류를 냅니다."""
+    """환경변수에서 인증키를 읽습니다. 없으면 알기 쉬운 오류를 냅니다.
+
+    공공데이터포털은 같은 키를 두 모양으로 줍니다. Decoding 키(% 없음)는 그대로 쓰고,
+    Encoding 키(%2B·%3D 등)는 한 번 되돌려 Decoding 키로 씁니다. requests가 보낼 때 다시
+    인코딩하므로, Encoding 키를 그대로 넘기면 %가 %25로 바뀌어 HTTP 403이 납니다.
+    unquote_plus는 쓰지 않습니다(Decoding 키의 +가 공백이 됨). 키 값은 오류 문구에 넣지 않습니다.
+    """
     key = os.environ.get(SERVICE_KEY_ENV, "").strip()
     if not key:
         raise ConfigError(f"환경변수 {SERVICE_KEY_ENV} 에 인증키를 넣어 주세요.")
+    if "%" in key:
+        key = unquote(key)
     return key

@@ -36,3 +36,37 @@ def test_unknown_threshold_is_rejected(tmp_path):
     p.write_text("service_name: x\napi: {}\nstations: [{name: a, animal: b, emoji: c, personality: d}]\nthresholds: {typo: 1}\n", encoding="utf-8")
     with pytest.raises(ConfigError):
         load_config(p)
+
+
+# 실제 키가 아닌 가짜 키. Decoding 모양에는 base64처럼 + / = 가 들어 있습니다.
+FAKE_DECODED = "AbC+dEf/GhIjK+LmN0pQ==" * 4
+FAKE_ENCODED = FAKE_DECODED.replace("+", "%2B").replace("/", "%2F").replace("=", "%3D")
+
+
+@pytest.mark.parametrize("raw", [FAKE_DECODED, FAKE_ENCODED, f"  {FAKE_ENCODED}\n"])
+def test_encoding_and_decoding_keys_become_the_same_key(monkeypatch, raw):
+    monkeypatch.setenv("AIRKOREA_SERVICE_KEY", raw)
+    key = get_service_key()
+    assert key == FAKE_DECODED
+    assert "%" not in key and " " not in key  # + 가 공백으로 바뀌지 않음
+
+
+def test_encoded_key_is_sent_encoded_once(monkeypatch, cfg):
+    """requests에 넘긴 키가 주소에서 한 번만 인코딩되는지 (%가 %25가 되지 않음)."""
+    import requests
+
+    from src import collector
+
+    monkeypatch.setenv("AIRKOREA_SERVICE_KEY", FAKE_ENCODED)
+    seen = {}
+
+    class FakeHttp:
+        @staticmethod
+        def get(url, params=None, timeout=None):
+            seen["url"] = requests.Request("GET", url, params=params).prepare().url
+            raise requests.exceptions.ConnectionError("시험용")
+
+    call = collector.fetch_station(cfg, "종로구", http=FakeHttp)
+    assert "serviceKey=" + FAKE_ENCODED + "&" in seen["url"]
+    assert "%25" not in seen["url"]
+    assert FAKE_DECODED not in (call.error or "") and FAKE_ENCODED not in (call.error or "")

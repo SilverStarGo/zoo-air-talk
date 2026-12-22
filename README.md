@@ -146,7 +146,7 @@ python -m src.report --date 2026-12-21
 python -m pytest -q
 ```
 
-결과는 `167 passed`입니다. 실제 API는 부르지 않고, `samples/`의 가짜 응답과 테스트 안에서 만든 데이터로 시험합니다.
+결과는 `501 passed`입니다. 실제 API는 부르지 않고, `samples/`의 가짜 응답과 테스트 안에서 만든 데이터로 시험합니다.
 
 | 기획서 7-1 시험 | 파일 | 결과 |
 |---|---|---|
@@ -159,6 +159,9 @@ python -m pytest -q
 | 시상 (정답을 아는 하루, 동점, 해당 없음) | `test_summary.py` | 통과 |
 | 중복 저장 | `test_store.py` | 같은 응답을 두 번 저장해도 기록 수 그대로 |
 | 보고서 검증 | `test_report.py` | 기록의 건수·평균이 엑셀 칸 값과 같음 |
+| 픽셀 그림·움직임 | `test_sprites.py`, `test_pixel_web.py` | 위젯과 웹 화면이 같은 그림·움직임. 잠들면 눈 감음, 마스크는 공기 나쁨일 때만 |
+| 바탕화면 위젯 | `test_widget.py` | DB 없음·잠김일 때 안내 표시, DB를 읽기만 함 |
+| 플러그인 훅·장애 집계 | `test_plugin_hooks.py`, `test_plugin_incidents.py` | `.env`·`*.db`·인증키·실패한 테스트가 있으면 커밋을 막음 |
 
 > 위 수치는 가짜 데이터로 얻은 결과입니다. 실제 API에서 결측·갱신 정지가 얼마나 일어나는지는 실제 수집 기록이 쌓이면 이 자리에 적겠습니다.
 

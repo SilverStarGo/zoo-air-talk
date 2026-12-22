@@ -1,0 +1,50 @@
+# zoo-air-talk 설정 예시. 복사해서 config.yaml로 쓰세요. (config.yaml은 커밋해도 되지만 인증키는 절대 넣지 마세요)
+# 인증키는 환경변수 AIRKOREA_SERVICE_KEY 로만 읽습니다.
+
+service_name: "측정소 단톡방 (가칭)"   # 서비스 이름이 정해지면 여기만 바꿉니다.
+
+api:
+  # 에어코리아 대기오염정보 - 측정소별 실시간 측정정보 조회 (주소는 활용신청 화면에서 다시 확인)
+  base_url: "https://apis.data.go.kr/B552584/ArpltnInforInqireSvc/getMsrstnAcctoRltmMesureDnsty"
+  data_term: "DAILY"
+  ver: "1.3"
+  num_of_rows: 100
+  timeout_sec: 10
+
+collect_interval_min: 10
+
+db_path: "data/zoo.db"        # 실제 수집 기록 (커밋하지 않음)
+demo_db_path: "data/demo.db"  # 발표용 고장 데이터 (실제 기록과 분리)
+
+stations:
+  - name: "종로구"
+    animal: "곰"
+    emoji: "🐻"
+    personality: "느긋함"
+  - name: "강남구"
+    animal: "토끼"
+    emoji: "🐰"
+    personality: "걱정 많음"
+  - name: "영등포구"
+    animal: "여우"
+    emoji: "🦊"
+    personality: "장난기 많음"
+
+thresholds:
+  # 갱신 정지: 최신 측정 시각이 지금보다 이 시간(분) 넘게 오래되면 판정 (시간당 갱신 + 올라오는 지연 고려)
+  stale_after_min: 150
+  # 결측: 최근 window 시간 동안 필수 필드가 빈 비율이 ratio 이상이면 판정
+  required_fields: ["pm10Value", "pm25Value", "khaiGrade"]
+  missing_window_hours: 3
+  missing_ratio: 0.5
+  # 응답 지연: 최근 window개 호출의 평균 + sigma × 표준편차 보다 느리고, min_ms 이상이면 판정
+  latency_window: 36
+  latency_min_samples: 6
+  latency_sigma: 3.0
+  latency_min_ms: 1000
+  # 공기 나쁨으로 보는 통합대기환경 등급 (khaiGrade 3=나쁨, 4=매우 나쁨)
+  air_bad_grades: [3, 4]
+  # 변화 대사: change_hours 시간 전보다 pm25가 change_pm25 이상 바뀌면, 같은 방향은 cooldown 시간에 한 번
+  change_pm25: 5
+  change_hours: 3
+  change_cooldown_hours: 3

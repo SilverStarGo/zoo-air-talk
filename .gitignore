@@ -2,3 +2,8 @@
 *.key
 __pycache__/
 *.db
+data/
+*.xlsx
+!samples/*.xlsx
+.pytest_cache/
+.venv/

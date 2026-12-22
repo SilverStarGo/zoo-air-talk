@@ -1,0 +1,189 @@
+"""10분마다 수집 → 점검 → 상태 결정 → 대사 저장을 차례로 실행합니다 (기획서 3-2, 5-2).
+
+실행 예 (사용자 PC, 인증키는 환경변수로):
+    python -m src.main --once      # 한 바퀴만
+    python -m src.main             # 10분마다 계속
+"""
+from __future__ import annotations
+
+import argparse
+import logging
+import random
+import time
+from datetime import datetime, timedelta
+from pathlib import Path
+from typing import Callable, Optional
+
+from src.checks import run_all
+from src.collector import fetch_station, parse_items
+from src.config import Config, load_config
+from src.dialogue import Dialogue
+from src.models import KST, Finding, Message, State
+from src.state import all_asleep, decide
+from src.store import Store
+
+log = logging.getLogger("zoo-air-talk")
+
+RECORD_LOOKBACK = timedelta(hours=24)
+
+
+class Runner:
+    """한 바퀴(run_cycle)를 반복 실행하는 객체. 변화 대사의 마지막 시각을 기억합니다."""
+
+    def __init__(
+        self,
+        cfg: Config,
+        store: Store,
+        dialogue: Optional[Dialogue] = None,
+        fetch: Callable = fetch_station,
+        rng: Optional[random.Random] = None,
+        on_new_day: Optional[Callable[[Store, datetime], None]] = None,
+    ):
+        self.cfg = cfg
+        self.store = store
+        self.dialogue = dialogue or Dialogue()
+        self.fetch = fetch
+        self.rng = rng or random.Random()
+        self.on_new_day = on_new_day
+        self.last_change_posts: dict[str, dict] = {s.name: {} for s in cfg.stations}
+        self.last_day = None
+
+    def _call_lookback(self) -> timedelta:
+        th = self.cfg.thresholds
+        return timedelta(minutes=self.cfg.collect_interval_min * (th.latency_window + 2))
+
+    def run_cycle(self, now: Optional[datetime] = None) -> list[Message]:
+        """한 바퀴 실행하고 새로 올린 메시지를 돌려줍니다. 한 측정소가 실패해도 다른 측정소는 계속합니다."""
+        now = now or datetime.now(KST)
+        posted: list[Message] = []
+        changed_to: dict[str, State] = {}
+        findings_by_station: dict[str, list[Finding]] = {}
+
+        for st in self.cfg.stations:
+            try:
+                result = self._run_station(st, now)
+            except Exception:  # 한 단계가 실패해도 앞 단계의 저장 결과는 남김 (기획서 5-3)
+                log.exception("%s 처리 중 오류", st.name)
+                continue
+            state, changed, findings, msgs = result
+            findings_by_station[st.name] = findings
+            if changed:
+                changed_to[st.name] = state
+            posted.extend(msgs)
+
+        posted.extend(self._group_messages(now, changed_to, findings_by_station))
+        self._maybe_new_day(now)
+        return posted
+
+    def _run_station(self, st, now):
+        cfg, store = self.cfg, self.store
+        before = store.latest_record(st.name)
+
+        # 1. 수집, 2. 저장
+        call = self.fetch(cfg, st.name, now=now)
+        call_id = store.add_call(call)
+        if call.ok:
+            store.upsert_records(parse_items(call, call_id))
+        else:
+            log.warning("%s 호출 실패: %s", st.name, call.error)
+
+        # 3. 점검
+        calls = store.calls(st.name, now - self._call_lookback(), now)
+        records = store.records(st.name, now - RECORD_LOOKBACK, now)
+        findings = run_all(calls, records, now, cfg, station=st.name)
+        store.add_findings(findings)
+
+        # 4. 상태 결정
+        latest = store.latest_record(st.name)
+        state = decide(findings, latest, cfg.thresholds.air_bad_grades)
+        changed = store.set_state(st.name, state, now)
+        new_data = latest is not None and (before is None or latest.data_time > before.data_time)
+
+        # 5. 대화
+        msgs: list[Message] = []
+        if changed or new_data:
+            text = self.dialogue.pick(st.animal, state, self.rng)
+            if text:
+                msgs.append(self._post(Message(st.name, now, state, text, "normal")))
+        if new_data:
+            res = self.dialogue.change_line(
+                st.animal, records, state, now, cfg, self.last_change_posts[st.name], rng=self.rng
+            )
+            if res:
+                direction, text = res
+                self.last_change_posts[st.name][direction] = now
+                msgs.append(self._post(Message(st.name, now, state, text, "change")))
+        return state, changed, findings, msgs
+
+    def _group_messages(self, now, changed_to, findings_by_station) -> list[Message]:
+        """측정소 여러 곳이 함께 관련된 메시지: 잠든 동물 찾기, 새 데이터 없음 알림, 모두 잠듦 알림."""
+        msgs: list[Message] = []
+        current = self.store.current_states()
+        if changed_to and all_asleep(current):
+            # 방금 모두 잠들었을 때 한 번만 (기획서 3-1)
+            msgs.append(self._post(Message(None, now, None, self.dialogue.system("all_asleep"), "system")))
+            return msgs
+        awake = [s for s in self.cfg.stations if current.get(s.name) not in (None, State.STALE)]
+        for name, state in changed_to.items():
+            if state != State.STALE:
+                continue
+            hours = _stale_hours(findings_by_station.get(name, []))
+            sleeper = self.cfg.station(name)
+            msgs.append(self._post(Message(
+                None, now, None, self.dialogue.system("stale_notice", station=name, hours=hours), "system")))
+            if awake:
+                finder = self.rng.choice(awake)
+                text = self.dialogue.looking_for(finder.animal, sleeper.animal, hours, self.rng)
+                msgs.append(self._post(Message(finder.name, now, current[finder.name], text, "normal")))
+        return msgs
+
+    def _maybe_new_day(self, now: datetime) -> None:
+        day = now.astimezone(KST).date()
+        if self.last_day is not None and day != self.last_day and self.on_new_day:
+            try:
+                self.on_new_day(self.store, now)  # 전날 시상 (summary.on_new_day)
+            except Exception:
+                log.exception("시상 중 오류")
+        self.last_day = day
+
+    def _post(self, msg: Message) -> Message:
+        self.store.add_message(msg)
+        return msg
+
+
+def _stale_hours(findings: list[Finding]):
+    for f in findings:
+        if f.kind == "stale" and f.evidence.get("minutes_since") is not None:
+            return int(f.evidence["minutes_since"] // 60)
+    return "몇"
+
+
+def run_forever(runner: Runner, interval_min: int) -> None:
+    while True:
+        started = time.monotonic()
+        runner.run_cycle()
+        time.sleep(max(0.0, interval_min * 60 - (time.monotonic() - started)))
+
+
+def main(argv: Optional[list[str]] = None) -> int:
+    parser = argparse.ArgumentParser(description="측정소 단톡방 수집기 (10분마다 한 바퀴)")
+    parser.add_argument("--once", action="store_true", help="한 바퀴만 실행")
+    parser.add_argument("--config", default=None, help="설정 파일 (기본 config.yaml, 없으면 config.example.yaml)")
+    args = parser.parse_args(argv)
+    logging.basicConfig(level=logging.INFO, format="%(asctime)s %(levelname)s %(message)s")
+    path = Path(args.config) if args.config else Path("config.yaml")
+    if not path.exists():
+        path = Path("config.example.yaml")
+    cfg = load_config(path)
+    from src import summary
+    runner = Runner(cfg, Store(cfg.db_path), on_new_day=lambda store, now: summary.on_new_day(store, now, cfg))
+    if args.once:
+        for m in runner.run_cycle():
+            print(f"[{m.kind}] {m.station or '알림'}: {m.text}")
+        return 0
+    run_forever(runner, cfg.collect_interval_min)
+    return 0
+
+
+if __name__ == "__main__":
+    raise SystemExit(main())

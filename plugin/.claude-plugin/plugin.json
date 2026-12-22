@@ -1,0 +1,10 @@
+{
+  "name": "zoo-air-talk-kit",
+  "version": "0.1.0",
+  "description": "측정소 단톡방(zoo-air-talk) 개발 도구: 입구 스킬 zoo-mode, 담당 에이전트 3명, 측정소 점검, 장애 기록, 커밋 전 비밀 정보 차단과 pytest 훅",
+  "author": {
+    "name": "SilverStarGo"
+  },
+  "repository": "https://github.com/SilverStarGo/zoo-air-talk",
+  "keywords": ["zoo-air-talk", "airkorea", "orchestration"]
+}

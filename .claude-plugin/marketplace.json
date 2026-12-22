@@ -1,0 +1,16 @@
+{
+  "name": "zoo-air-talk",
+  "owner": {
+    "name": "SilverStarGo"
+  },
+  "metadata": {
+    "description": "측정소 단톡방(zoo-air-talk) 개발용 플러그인 모음"
+  },
+  "plugins": [
+    {
+      "name": "zoo-air-talk-kit",
+      "source": "./plugin",
+      "description": "측정소 단톡방 개발 도구: 입구 스킬, 담당 에이전트 3명, 측정소 점검, 장애 기록, 커밋 전 비밀 정보 차단과 pytest 훅"
+    }
+  ]
+}

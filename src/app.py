@@ -18,6 +18,7 @@ if str(ROOT) not in sys.path:  # `streamlit run src/app.py`로 실행해도 `src
 
 from src.dialogue import Dialogue  # noqa: E402
 from src.models import KST, Message, State, StateSpan  # noqa: E402
+from src.pixel_web import animal_html, who_html  # noqa: E402
 
 # 임시 그림(이모지). 나중에 그림 파일로 바꿀 때 이 두 곳만 고칩니다.
 FACE = {State.STALE: "💤", State.MISSING: "🍚", State.AIR_BAD: "😷", State.LATENCY: "🐢", State.AIR_OK: "🏃"}
@@ -200,7 +201,8 @@ def render() -> None:
     cols = st.columns(3)
     for col, c in zip(cols, cards):
         with col:
-            st.markdown(f"## {c['emoji']} {c['face']}")
+            label = f"{c['animal']} {c['state_label']}".strip()
+            st.html(animal_html(c["animal"], c["state"], label=label))  # 위젯과 같은 픽셀 그림·움직임
             st.markdown(f"**{c['animal']} ({c['station']})**" + (f" · {c['state_label']}" if c["state_label"] else ""))
             st.write(c["status_line"])
             st.caption(_value_line(c))
@@ -222,7 +224,7 @@ def render() -> None:
             else ""
         )
         st.markdown(
-            f'<span style="color:#888">{r["time"]}</span> <b>{html.escape(r["who"])}</b> '
+            f'<span style="color:#888">{r["time"]}</span> <b>{who_html(cfg, r["who"])}</b> '
             f'{icon}{html.escape(r["text"])}{badge}',
             unsafe_allow_html=True,
         )

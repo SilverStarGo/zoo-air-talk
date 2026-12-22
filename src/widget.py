@@ -19,6 +19,7 @@ from typing import Optional
 from src.app import MOOD, NO_STATE_FACE, ROOT, _config_path, animal_cards
 from src.config import Config, load_config
 from src.dialogue import Dialogue
+from src import sprites
 from src.models import KST
 from src.store import Store
 
@@ -100,37 +101,38 @@ def widget_view(cfg: Config, db_path: Path | str, as_of: Optional[datetime] = No
     return view
 
 
-# ---------------------------------------------------------------- 동물 그림 (자리만)
-ANIM_MS = 125        # 움직임 프레임 간격 (초당 8장). 1분 새로 읽기와 따로 돕니다.
-CANVAS_SIZE = 56     # 동물 한 마리의 캔버스 크기(px)
+# ---------------------------------------------------------------- 동물 그림 (픽셀 그림, src/sprites.py)
+CANVAS_W = sprites.GRID_W * sprites.CELL_PX  # 154px
+CANVAS_H = sprites.GRID_H * sprites.CELL_PX  # 168px
 
 
-def draw_animal(canvas, animal: str, state, frame: int, size: int = CANVAS_SIZE) -> None:
-    """동물 한 마리를 그리는 단 하나의 자리입니다.
-
-    animal: "곰" / "토끼" / "여우" (설정의 station.animal)
-    state: State.STALE(잠듦), MISSING(배고픔), AIR_BAD(마스크·기침), LATENCY(느릿느릿),
-           AIR_OK(뛰어놂), 또는 None(아직 소식 없음)
-    frame: 0부터 1씩 늘어나는 프레임 번호 (ANIM_MS마다). 움직임은 이 값으로 정합니다.
-
-    그림 방식(코드로 도형 그리기 / 픽셀 그림 넘기기)은 아직 정하지 않아 비워 둡니다.
-    정해지면 이 함수만 채웁니다. 지금은 캔버스를 비우기만 합니다.
-    """
+def draw_animal(canvas, animal: str, state, frame: int, cell: int = sprites.CELL_PX) -> None:
+    """동물 한 마리를 그리는 단 하나의 자리. sprites.frame()이 정한 칸을 사각형으로, 글자를 글로 그립니다."""
     canvas.delete("all")
+    f = sprites.frame(animal, state, frame)
+    for r in f.rects:
+        canvas.create_rectangle(r.x * cell, r.y * cell, (r.x + r.w) * cell, (r.y + r.h) * cell,
+                                fill=r.color, width=0)
+    for t in f.texts:
+        canvas.create_text(t.x * cell, t.y * cell, text=t.text, fill=t.color, anchor="w",
+                           font=("Malgun Gothic", 8, "bold"))
 
 
 @dataclass
 class Animator:
-    """움직임 상태: 측정소별 지금 상태와 프레임 번호. tkinter 없이 시험할 수 있습니다."""
+    """측정소별 지금 상태와 프레임 번호. 동물마다 자기 상태의 프레임 간격으로 따로 움직입니다.
+    tkinter 없이 시험할 수 있습니다."""
 
     stations: list[str]
     animals: list[str]
     states: list = field(default_factory=list)
-    frame: int = 0
+    frames: list = field(default_factory=list)
 
     def __post_init__(self):
         if not self.states:
             self.states = [None] * len(self.stations)
+        if not self.frames:
+            self.frames = [0] * len(self.stations)
 
     def set_states(self, view: WidgetView) -> None:
         """새로 읽은 결과로 상태만 바꿉니다. 프레임 번호는 이어집니다(움직임이 끊기지 않게).
@@ -140,19 +142,19 @@ class Animator:
         by_station = {r.station: r.state for r in view.rows}
         self.states = [by_station.get(name) for name in self.stations]
 
-    def step(self, canvases, draw=None) -> None:
-        """한 프레임: 캔버스마다 draw_animal을 부르고 프레임 번호를 하나 올립니다."""
+    def step(self, i: int, canvas, draw=None) -> int:
+        """i번째 동물의 한 프레임을 그리고, 다음 프레임까지 기다릴 ms를 돌려줍니다."""
         draw = draw or draw_animal
-        for canvas, animal, state in zip(canvases, self.animals, self.states):
-            draw(canvas, animal, state, self.frame)
-        self.frame += 1
+        draw(canvas, self.animals[i], self.states[i], self.frames[i])
+        self.frames[i] += 1
+        return sprites.frame_ms(self.states[i])
 
 
 # ---------------------------------------------------------------- 창 (tkinter)
 COLORS = {"bg": "#FFFDF5", "fg": "#333333", "muted": "#888888", "warn": "#B26A00", "sleep": "#5B6B8C"}
 
 
-def run(cfg: Config, refresh_ms: int = REFRESH_MS, anim_ms: int = ANIM_MS) -> None:
+def run(cfg: Config, refresh_ms: int = REFRESH_MS) -> None:
     import tkinter as tk
 
     root = tk.Tk()
@@ -178,7 +180,7 @@ def run(cfg: Config, refresh_ms: int = REFRESH_MS, anim_ms: int = ANIM_MS) -> No
     for st in cfg.stations:  # 측정소마다 한 줄: [동물 캔버스] [이름·모습 / 측정 시각·PM2.5]
         row = tk.Frame(body, bg=COLORS["bg"])
         row.pack(fill="x", pady=2)
-        cv = tk.Canvas(row, width=CANVAS_SIZE, height=CANVAS_SIZE, bg=COLORS["bg"], highlightthickness=0)
+        cv = tk.Canvas(row, width=CANVAS_W, height=CANVAS_H, bg=COLORS["bg"], highlightthickness=0)
         cv.pack(side="left")
         text = tk.Frame(row, bg=COLORS["bg"])
         text.pack(side="left", fill="x", padx=(6, 0))
@@ -225,12 +227,13 @@ def run(cfg: Config, refresh_ms: int = REFRESH_MS, anim_ms: int = ANIM_MS) -> No
         footer.configure(text=f"읽은 시각 {view.updated}{note} · {SOURCE}")
         root.after(refresh_ms, refresh)
 
-    def tick():  # 짧은 간격: 다시 그리기 (DB는 읽지 않음)
-        animator.step(canvases)
-        root.after(anim_ms, tick)
+    def tick(i):  # 동물마다 자기 상태의 간격으로 다시 그리기 (DB는 읽지 않음)
+        delay = animator.step(i, canvases[i])
+        root.after(delay, lambda: tick(i))
 
     refresh()
-    tick()
+    for i in range(len(canvases)):
+        tick(i)
     root.update_idletasks()
     w, h = root.winfo_reqwidth(), root.winfo_reqheight()
     root.geometry(f"+{root.winfo_screenwidth() - w - 24}+{root.winfo_screenheight() - h - 72}")  # 오른쪽 아래

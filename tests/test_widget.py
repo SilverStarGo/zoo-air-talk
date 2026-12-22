@@ -143,18 +143,18 @@ def fake_tk():
 
 
 def test_window_code_runs_with_fake_tkinter(cfg, db):
-    """화면이 없는 곳에서 가짜 tkinter로 run()을 돌려, 창 만들기와 두 반복(새로 읽기·다시 그리기)을 봅니다."""
+    """화면이 없는 곳에서 가짜 tkinter로 run()을 돌려, 창 만들기와 반복(새로 읽기·동물마다 다시 그리기)을 봅니다."""
     fake, root, made = fake_tk()
     cfg.db_path = str(db)
     with mock.patch.dict(sys.modules, {"tkinter": fake}), mock.patch.object(widget, "draw_animal") as draw:
-        widget.run(cfg, refresh_ms=60000, anim_ms=125)
+        widget.run(cfg, refresh_ms=60000)
     root.attributes.assert_any_call("-topmost", True)
     root.overrideredirect.assert_called_once_with(True)
     delays = sorted(c.args[0] for c in root.after.call_args_list)
-    assert delays == [125, 60000]  # 1분 새로 읽기와 짧은 다시 그리기가 따로 예약됨
-    assert len(made["Canvas"]) == 3  # 동물마다 캔버스 자리
-    assert all(c.kwargs["width"] == widget.CANVAS_SIZE for c in made["Canvas"])
-    # 첫 프레임에 동물마다 draw_animal이 한 번씩, 읽은 상태와 함께 불림
+    # 1분 새로 읽기 + 동물마다 자기 상태의 간격 (곰 AIR_OK 250, 토끼 STALE 1000, 여우 없음 1000)
+    assert delays == [250, 1000, 1000, 60000]
+    assert len(made["Canvas"]) == 3
+    assert all((c.kwargs["width"], c.kwargs["height"]) == (154, 168) for c in made["Canvas"])
     assert [(c.args[1], c.args[2], c.args[3]) for c in draw.call_args_list] == [
         ("곰", State.AIR_OK, 0), ("토끼", State.STALE, 0), ("여우", None, 0)]
     texts = [c.kwargs.get("text") for lb in made["Label"] for c in lb.configure.call_args_list]
@@ -166,38 +166,50 @@ def test_window_code_runs_with_fake_tkinter(cfg, db):
 
 
 def test_tick_redraws_without_reading_db(cfg, db):
-    """다시 그리기 반복은 DB를 읽지 않고 프레임만 넘깁니다."""
+    """다시 그리기 반복은 DB를 읽지 않고 그 동물의 프레임만 넘깁니다."""
     fake, root, made = fake_tk()
     cfg.db_path = str(db)
     with mock.patch.dict(sys.modules, {"tkinter": fake}), mock.patch.object(widget, "draw_animal") as draw:
-        widget.run(cfg, refresh_ms=60000, anim_ms=125)
-        tick = next(c.args[1] for c in root.after.call_args_list if c.args[0] == 125)
+        widget.run(cfg, refresh_ms=60000)
+        bear_next = next(c.args[1] for c in root.after.call_args_list if c.args[0] == 250)
         with mock.patch.object(widget, "widget_view") as view:
-            tick()
-            tick()
+            bear_next()
+            bear_next()
             view.assert_not_called()
-    assert [c.args[3] for c in draw.call_args_list] == [0, 0, 0, 1, 1, 1, 2, 2, 2]
+    bear = [c.args[3] for c in draw.call_args_list if c.args[1] == "곰"]
+    assert bear == [0, 1, 2]
 
 
-def test_animator_keeps_frame_and_last_state_when_locked():
+def test_animator_frames_and_intervals_per_animal():
     a = widget.Animator(["종로구", "강남구", "영등포구"], ["곰", "토끼", "여우"])
-    assert a.states == [None, None, None]
+    assert a.states == [None, None, None] and a.frames == [0, 0, 0]
     rows = [widget.WidgetRow("강남구", "", "", "", "", State.STALE),
             widget.WidgetRow("종로구", "", "", "", "", State.AIR_OK)]
     a.set_states(widget.WidgetView(rows=rows))
     assert a.states == [State.AIR_OK, State.STALE, None]  # 측정소 이름으로 맞춤
     calls = []
-    a.step(["c1", "c2", "c3"], draw=lambda *x: calls.append(x))
-    a.step(["c1", "c2", "c3"], draw=lambda *x: calls.append(x))
-    assert calls[0] == ("c1", "곰", State.AIR_OK, 0) and calls[-1] == ("c3", "여우", None, 1)
+    assert a.step(0, "c1", draw=lambda *x: calls.append(x)) == 250
+    assert a.step(0, "c1", draw=lambda *x: calls.append(x)) == 250
+    assert a.step(1, "c2", draw=lambda *x: calls.append(x)) == 1000
+    assert calls == [("c1", "곰", State.AIR_OK, 0), ("c1", "곰", State.AIR_OK, 1), ("c2", "토끼", State.STALE, 0)]
     a.set_states(widget.WidgetView(notice=widget.TRY_LATER))
-    assert a.states == [State.AIR_OK, State.STALE, None] and a.frame == 2
-    a.set_states(widget.WidgetView(notice=widget.NO_DATA))
-    assert a.states == [None, None, None]
+    assert a.states == [State.AIR_OK, State.STALE, None] and a.frames == [2, 1, 0]
+    a.set_states(widget.WidgetView(rows=[widget.WidgetRow("종로구", "", "", "", "", State.AIR_BAD)]))
+    assert a.step(0, "c1", draw=lambda *x: calls.append(x)) == 160
+    assert calls[-1] == ("c1", "곰", State.AIR_BAD, 2)  # 상태가 바뀌어도 프레임 번호는 이어짐
 
 
 @pytest.mark.parametrize("state", [None, *State])
-def test_draw_animal_accepts_every_state(state):
+def test_draw_animal_draws_sprite_rects_and_texts(state):
+    from src import sprites
+
     canvas = mock.MagicMock()
-    widget.draw_animal(canvas, "곰", state, frame=3)
-    canvas.delete.assert_called_once_with("all")  # 그림 방식이 정해지기 전에는 비우기만
+    widget.draw_animal(canvas, "곰", state, frame=1)
+    canvas.delete.assert_called_once_with("all")
+    f = sprites.frame("곰", state, 1)
+    assert canvas.create_rectangle.call_count == len(f.rects)
+    assert canvas.create_text.call_count == len(f.texts)
+    first = f.rects[0]
+    args = canvas.create_rectangle.call_args_list[0]
+    assert args.args == (first.x * 7, first.y * 7, (first.x + 1) * 7, (first.y + 1) * 7)
+    assert args.kwargs["fill"] == first.color

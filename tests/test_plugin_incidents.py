@@ -116,3 +116,20 @@ def test_cli_missing_db_exit_1(tmp_path):
     r = subprocess.run([sys.executable, str(SCRIPT), "--date", "2026-12-22", "--db", str(tmp_path / "x.db")],
                        capture_output=True)
     assert r.returncode == 1 and not (tmp_path / "x.db").exists()
+
+
+def _cp949_env():
+    env = {k: v for k, v in __import__("os").environ.items() if k != "PYTHONUTF8"}
+    env["PYTHONIOENCODING"] = "cp949"
+    return env
+
+
+def test_cli_output_is_utf8_even_when_console_is_cp949(db, tmp_path):
+    out = subprocess.run([sys.executable, str(SCRIPT), "--date", "2026-12-22", "--db", str(db)],
+                         capture_output=True, env=_cp949_env())
+    assert out.returncode == 0
+    assert json.loads(out.stdout.decode("utf-8"))["incidents"][0]["station"] in ("종로구", "강남구", "영등포구")
+    err = subprocess.run([sys.executable, str(SCRIPT), "--date", "2026-12-22", "--db", str(tmp_path / "없음.db")],
+                         capture_output=True, env=_cp949_env())
+    assert err.returncode == 1
+    assert "DB 파일이 없습니다" in json.loads(err.stderr.decode("utf-8"))["error"]

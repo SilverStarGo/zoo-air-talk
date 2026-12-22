@@ -10,11 +10,24 @@ from pathlib import Path
 from typing import Optional
 
 
+def use_utf8_stdio() -> None:
+    """표준 출력·오류를 UTF-8로 맞춥니다. Windows에서 파이프의 기본 인코딩은 cp949라
+    한글 안내문이 깨진 글자로 전달되기 때문입니다."""
+    for stream in (sys.stdout, sys.stderr):
+        try:
+            stream.reconfigure(encoding="utf-8", errors="replace")
+        except (AttributeError, ValueError):
+            pass
+
+
+use_utf8_stdio()
+
+
 def read_hook_input() -> dict:
     """표준 입력의 훅 JSON을 읽습니다. 읽을 수 없으면 빈 dict."""
     try:
-        data = json.load(sys.stdin)
-    except (ValueError, OSError):
+        data = json.loads(sys.stdin.buffer.read().decode("utf-8-sig"))
+    except (ValueError, OSError, AttributeError):
         return {}
     return data if isinstance(data, dict) else {}
 
@@ -52,8 +65,9 @@ def find_commit(command: str) -> Optional[dict]:
 
 
 def git(args: list[str], cwd: Path) -> subprocess.CompletedProcess:
-    return subprocess.run(["git", *args], cwd=str(cwd), capture_output=True, text=True,
-                          encoding="utf-8", errors="replace")
+    # core.quotePath=false: 한글 파일 이름을 "\353..."처럼 따옴표로 감싸지 않고 그대로 받습니다.
+    return subprocess.run(["git", "-c", "core.quotePath=false", *args], cwd=str(cwd), capture_output=True,
+                          text=True, encoding="utf-8", errors="replace")
 
 
 def repo_root(start: Path) -> Optional[Path]:

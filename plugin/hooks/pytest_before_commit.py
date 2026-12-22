@@ -6,6 +6,7 @@
 """
 from __future__ import annotations
 
+import os
 import subprocess
 import sys
 from pathlib import Path
@@ -37,10 +38,11 @@ def main() -> int:
     if root is None or not has_tests(root):
         return 0
     python = pick_python(root)
+    env = dict(os.environ, PYTHONIOENCODING="utf-8", PYTHONUTF8="1")  # pytest 출력도 UTF-8로 받기
     try:
         r = subprocess.run([python, "-m", "pytest", "-q", "-p", "no:cacheprovider"], cwd=str(root),
                            capture_output=True, text=True, encoding="utf-8", errors="replace",
-                           timeout=TIMEOUT_SEC)
+                           timeout=TIMEOUT_SEC, env=env)
     except subprocess.TimeoutExpired:
         block(f"커밋 전 pytest 훅: {TIMEOUT_SEC}초 안에 시험이 끝나지 않아 커밋을 막았습니다.")
     except OSError as exc:

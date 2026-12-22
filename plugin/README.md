@@ -89,7 +89,7 @@ python plugin/skills/incident-report/scripts/count_incidents.py --date 2026-12-2
 ### 훅
 - 두 훅 모두 `PreToolUse`의 `Bash`에서 돌고, 명령이 `git commit`일 때만 움직입니다. 막을 때는 종료 코드 2와 이유를 냅니다.
 - **비밀 정보 차단**이 막는 것:
-  - 커밋될 파일 중 `.env`, `.env.*`(`.env.example` 같은 예시 파일은 허용), `*.db`, `*.sqlite`, `*.key`, `*.pem`
+  - 커밋될 파일 중 `.env`, `.env.*`, `*.env`(`.env.example` 같은 예시 파일은 허용), `*.db`, `*.sqlite`, `*.key`, `*.pem`
   - 새로 들어간 줄의 `serviceKey=` 뒤 긴 값이나 인증키처럼 보이는 긴 글자
   - `git commit -a`면 아직 staged가 아닌 변경도 봅니다.
   - 찾은 값은 출력하지 않고, 파일 이름과 줄 번호만 알려 줍니다.

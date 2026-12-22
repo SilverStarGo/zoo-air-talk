@@ -1,7 +1,7 @@
 """PreToolUse(Bash) 훅: git commit에 비밀 정보가 섞이면 막습니다.
 
 막는 것
-- 커밋될 파일 이름: .env (단, .env.example 같은 예시 파일은 허용), *.db, *.sqlite, *.key, *.pem
+- 커밋될 파일 이름: .env, .env.*, *.env (단, .env.example 같은 예시 파일은 허용), *.db, *.sqlite, *.key, *.pem
 - 커밋될 변경에 새로 들어간 줄: serviceKey= 뒤의 긴 값, 인증키처럼 보이는 긴 글자
 찾은 값은 출력하지 않고 파일 이름과 줄 번호만 알려 줍니다.
 """
@@ -25,7 +25,9 @@ HEX_ONLY = re.compile(r"[0-9a-fA-F]+")  # sha256 같은 확인값은 허용
 
 def blocked_name(path: str) -> bool:
     name = PurePosixPath(path).name.lower()
-    if name == ".env" or (name.startswith(".env.") and name not in ENV_EXAMPLES):
+    if name in ENV_EXAMPLES:
+        return False
+    if name == ".env" or name.startswith(".env.") or name.endswith(".env"):
         return True
     return name.endswith(BLOCKED_SUFFIXES)
 

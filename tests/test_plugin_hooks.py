@@ -176,3 +176,48 @@ def test_hooks_json_points_to_existing_scripts():
     for script in ("block_secrets.py", "pytest_before_commit.py"):
         assert any(f"${{CLAUDE_PLUGIN_ROOT}}/hooks/{script}" in c for c in commands)
         assert (HOOKS / script).exists()
+
+
+# ---- Windows 인코딩 (cp949) ----
+def run_cp949(args, repo, stdin=""):
+    """Windows처럼 표준 입출력 기본 인코딩이 cp949인 하위 프로세스로 실행하고 bytes로 받습니다."""
+    env = {k: v for k, v in os.environ.items() if not k.startswith("PYTEST_") and k not in ("PYTHONUTF8",)}
+    env["PYTHONIOENCODING"] = "cp949"
+    return subprocess.run([sys.executable, *args], input=stdin.encode("utf-8"), capture_output=True,
+                          cwd=repo, env=env, timeout=120)
+
+
+def test_hook_message_is_utf8_even_when_console_is_cp949(repo):
+    (repo / ".env").write_text("x\n", encoding="utf-8")
+    git(repo, "add", "-f", ".env")
+    payload = json.dumps({"tool_name": "Bash", "cwd": str(repo), "tool_input": {"command": "git commit -m x"}})
+    r = run_cp949([str(SECRETS)], repo, payload)
+    assert r.returncode == 2
+    assert "비밀 정보 차단 훅" in r.stderr.decode("utf-8")
+
+
+def test_pytest_hook_message_is_utf8_even_when_console_is_cp949(repo):
+    make_py_project(repo, passing=False)
+    (repo / "tests" / "test_x.py").write_text("def test_한글():\n    assert False, '실패 이유'\n", encoding="utf-8")
+    payload = json.dumps({"tool_name": "Bash", "cwd": str(repo), "tool_input": {"command": "git commit -m x"}})
+    r = run_cp949([str(PYTEST_HOOK)], repo, payload)
+    assert r.returncode == 2
+    text = r.stderr.decode("utf-8")
+    assert "시험이 실패" in text and "test_한글" in text
+
+
+@pytest.mark.parametrize("name", ["데이터/수집.db", "비밀.env", "키 파일.key"])
+def test_blocks_secret_files_with_korean_names(repo, name):
+    p = repo / name
+    p.parent.mkdir(parents=True, exist_ok=True)
+    p.write_text("x\n", encoding="utf-8")
+    git(repo, "add", "-f", name)
+    r = run_hook(SECRETS, repo, "git commit -m add")
+    assert r.returncode == 2 and name in r.stderr
+
+
+def test_blocks_key_in_korean_named_file(repo):
+    (repo / "설정.py").write_text(f'k = "{FAKE_DECODED}"\n', encoding="utf-8")
+    git(repo, "add", "설정.py")
+    r = run_hook(SECRETS, repo, "git commit -m x")
+    assert r.returncode == 2 and "설정.py 1번째 줄" in r.stderr

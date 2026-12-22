@@ -124,9 +124,9 @@ def main(argv=None) -> int:
     try:
         result = count(Path(args.db), args.date)
     except (FileNotFoundError, sqlite3.Error) as exc:
-        print(json.dumps({"error": str(exc)}, ensure_ascii=False), file=sys.stderr)
+        sys.stderr.buffer.write((json.dumps({"error": str(exc)}, ensure_ascii=False) + "\n").encode("utf-8"))
         return 1
-    # Windows 콘솔에서도 한글이 깨지지 않게 UTF-8로 씁니다.
+    # Windows(cp949)에서도 한글이 깨지지 않게 stdout·stderr 모두 UTF-8 bytes로 씁니다.
     sys.stdout.buffer.write((json.dumps(result, ensure_ascii=False, indent=2) + "\n").encode("utf-8"))
     return 0
 

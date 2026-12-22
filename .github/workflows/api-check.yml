@@ -1,0 +1,73 @@
+# 에어코리아 API 접속 시험 (수동 실행만)
+# 해외에 있는 GitHub Actions 실행기에서 apis.data.go.kr이 응답하는지 봅니다.
+# 한 번 실행에 측정소 3곳 × 1번 = 호출 3건을 씁니다 (하루 한도 500건). 자동 실행(schedule, push)은 두지 않습니다.
+# 수집 결과는 저장하지 않습니다 (--once는 DB에 쓰지 않음, artifact 업로드 없음).
+name: API 접속 시험
+
+on:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: api-check
+  cancel-in-progress: false
+
+jobs:
+  api-check:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    env:
+      AIRKOREA_SERVICE_KEY: ${{ secrets.AIRKOREA_SERVICE_KEY }}
+    steps:
+      - name: 인증키 확인과 가리기
+        run: |
+          if [ -z "${AIRKOREA_SERVICE_KEY//[[:space:]]/}" ]; then
+            echo "::error::AIRKOREA_SERVICE_KEY Secret이 비어 있습니다. 저장소 Settings > Secrets and variables > Actions > New repository secret 에서 등록한 뒤 다시 실행해 주세요."
+            exit 1
+          fi
+          # GitHub는 Secret 원문만 가립니다. Decoding 값·URL 인코딩 모양도 로그에서 가리도록 등록합니다.
+          # (아래 출력은 ::add-mask:: 명령이라 로그에 보이지 않습니다.)
+          python3 - <<'PY'
+          import os, re
+          from urllib.parse import quote, quote_plus, unquote
+          raw = os.environ["AIRKOREA_SERVICE_KEY"]
+          key = raw.strip()
+          dec = unquote(key) if "%" in key else key
+          out = {raw, key, dec}
+          for enc in (quote(dec, safe=""), quote_plus(dec), quote(dec)):
+              out.add(enc)
+              out.add(re.sub(r"%[0-9A-F]{2}", lambda m: m.group(0).lower(), enc))
+          for v in sorted(out, key=len, reverse=True):
+              if v and "\n" not in v and "\r" not in v:  # 여러 줄 값은 add-mask가 받지 못함 (공백 없앤 키는 위에서 등록)
+                  print("::add-mask::" + v)
+          PY
+
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+          cache: pip
+
+      - name: 의존성 설치
+        run: pip install -r requirements.txt
+
+      - name: 실행기 위치 (한 줄)
+        continue-on-error: true
+        run: |
+          curl -s --max-time 5 https://ipinfo.io/json > runner.json || true
+          python3 - <<'PY' || echo "실행기: 위치 확인 실패"
+          import json
+          d = json.load(open("runner.json"))
+          ip = d.get("ip", "")
+          net = ".".join(ip.split(".")[:2]) + ".x.x" if ip.count(".") == 3 else "?"
+          print("실행기:", d.get("country", "?"), d.get("region", "?"), "/", d.get("org", "?"), "/ IP 대역", net)
+          PY
+          rm -f runner.json
+
+      - name: 측정소 3곳 호출 (3건)
+        run: python -m src.collector --once

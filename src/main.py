@@ -15,7 +15,7 @@ from pathlib import Path
 from typing import Callable, Optional
 
 from src.checks import run_all
-from src.collector import fetch_station, parse_items
+from src.collector import fetch_station, install_log_masking, parse_items
 from src.config import Config, load_config
 from src.dialogue import Dialogue
 from src.models import KST, Finding, Message, State
@@ -171,6 +171,7 @@ def main(argv: Optional[list[str]] = None) -> int:
     parser.add_argument("--config", default=None, help="설정 파일 (기본 config.yaml, 없으면 config.example.yaml)")
     args = parser.parse_args(argv)
     logging.basicConfig(level=logging.INFO, format="%(asctime)s %(levelname)s %(message)s")
+    install_log_masking()  # 로그와 traceback에 인증키가 나오지 않게
     path = Path(args.config) if args.config else Path("config.yaml")
     if not path.exists():
         path = Path("config.example.yaml")

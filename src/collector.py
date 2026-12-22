@@ -2,29 +2,50 @@
 from __future__ import annotations
 
 import argparse
+import logging
+import os
 import re
 import time
 from datetime import datetime, timedelta
 from pathlib import Path
 from typing import Optional
-from urllib.parse import quote, quote_plus
 
 import requests
 
-from src.config import Config, ConfigError, get_service_key, load_config
+from src.config import SERVICE_KEY_ENV, Config, ConfigError, get_service_key, key_variants, load_config
 from src.models import KST, CallResult, Record
 
 _KEY_PARAM = re.compile(r"(service_?key=)[^&\s'\"<>)]*", re.IGNORECASE)
 
 
 def mask_secret(text: str, key: Optional[str] = None) -> str:
-    """글 속의 인증키를 가립니다. serviceKey= 뒤 값과 (알고 있다면) 키 자체를 모두 지웁니다."""
+    """글 속의 인증키를 가립니다. serviceKey= 뒤 값, 넘겨받은 키, 환경변수에 든 키의 모든 모양
+    (원문·Decoding·URL 인코딩)을 지웁니다. 긴 모양부터 지워서 일부만 남는 일이 없게 합니다."""
     text = _KEY_PARAM.sub(r"\1***", str(text))
-    if key:
-        for variant in {key, quote(key, safe=""), quote_plus(key)}:
-            if variant:
-                text = text.replace(variant, "***")
+    variants = key_variants(key) | key_variants(os.environ.get(SERVICE_KEY_ENV))
+    for variant in sorted(variants, key=len, reverse=True):
+        if len(variant) >= 4:  # 너무 짧은 값은 평범한 글자까지 지울 수 있어 건너뜀
+            text = text.replace(variant, "***")
     return text
+
+
+class SecretFilter(logging.Filter):
+    """로그에 인증키가 나오지 않게 합니다. 메시지와 예외 추적(traceback) 글을 모두 가립니다."""
+
+    def filter(self, record: logging.LogRecord) -> bool:
+        record.msg = mask_secret(record.getMessage())
+        record.args = None
+        if record.exc_info:
+            record.exc_text = mask_secret(logging.Formatter().formatException(record.exc_info))
+            record.exc_info = None
+        return True
+
+
+def install_log_masking(logger: Optional[logging.Logger] = None) -> None:
+    """logger(기본: 루트)의 모든 handler에 SecretFilter를 붙입니다."""
+    for h in (logger or logging.getLogger()).handlers:
+        if not any(isinstance(f, SecretFilter) for f in h.filters):
+            h.addFilter(SecretFilter())
 
 
 def to_float(value) -> Optional[float]:

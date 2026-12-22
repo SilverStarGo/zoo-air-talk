@@ -168,6 +168,24 @@ python -m pytest -q
 - **변경금지 조건 해석:** 값을 캐릭터와 대사로 표현하는 것이 "변경"에 해당하는지 문의했고, 아직 답을 기다리는 중입니다.
 - 측정소 3곳만 다룹니다(서울 종로구·강남구·영등포구).
 
+## 개발용 플러그인 zoo-air-talk-kit
+
+- 이 저장소에는 개발과 운영에 쓰는 나만의 Claude Code 플러그인 `zoo-air-talk-kit`이 [`plugin/`](plugin/README.md) 폴더에 들어 있습니다.
+- 입구 스킬 `zoo-mode`가 요청을 버그·기능·데이터 확인으로 나누고 순서(계획 → 맡기기 → 확인)를 정합니다.
+- 담당 에이전트 세 명(`collector-dev`, `checks-dev`, `ui-dev`)이 맡은 모듈만 고치고 `pytest` 결과를 증거로 보고합니다.
+- `station-check`는 측정소 3곳 상태를, `incident-report`는 하루 장애를 확인합니다.
+- 훅 두 개가 커밋 전에 비밀 정보(`.env`, `*.db`, 인증키)와 `pytest` 실패를 막습니다.
+
+설치는 Claude Code에서 아래 두 명령으로 합니다. 자세한 내용은 [`plugin/README.md`](plugin/README.md)에 있습니다.
+
+```
+/plugin marketplace add SilverStarGo/zoo-air-talk
+```
+
+```
+/plugin install zoo-air-talk-kit@zoo-air-talk
+```
+
 ## 만든 방법
 
 - AI를 서비스 기능으로 넣지 않고, 개발 과정에 활용했습니다.

@@ -2,8 +2,11 @@
 import logging
 import os
 import re
+import shlex
+import shutil
 import sqlite3
 import subprocess
+import sys
 from pathlib import Path
 from urllib.parse import quote, quote_plus
 
@@ -61,26 +64,39 @@ def test_mask_step_runs_first_and_nothing_is_saved():
     assert "zoo.db" not in "\n".join(s.get("run", "") for s in steps())
 
 
-def run_bash(script, key):
+def run_bash(script, key, tmp_path):
+    """워크플로의 run 글을 실제 bash로 돌립니다.
+    - 스크립트 속 python3은 지금 pytest를 돌리는 파이썬(sys.executable)으로 바꿉니다.
+      (Windows Git Bash의 python3은 Microsoft Store 바로가기라 실행되지 않음. 워크플로 자체는 ubuntu에서만 돎)
+    - 스크립트는 UTF-8 파일로 넘기고, 출력도 UTF-8로 읽습니다 (Windows 기본 cp949에서도 깨지지 않게)."""
+    if shutil.which("bash") is None:
+        pytest.skip("bash가 없어 워크플로 스크립트를 돌릴 수 없습니다")
+    py = shlex.quote(Path(sys.executable).as_posix())
+    script = re.sub(r"\bpython3\b", lambda _m: py, script)
+    f = tmp_path / "step.sh"
+    f.write_bytes(script.encode("utf-8"))
     env = {k: v for k, v in os.environ.items() if k != "AIRKOREA_SERVICE_KEY"}
+    env.update(PYTHONIOENCODING="utf-8", PYTHONUTF8="1")
     if key is not None:
         env["AIRKOREA_SERVICE_KEY"] = key
-    return subprocess.run(["bash", "-e", "-c", script], capture_output=True, text=True, env=env, timeout=30)
+    return subprocess.run(["bash", "-e", f.as_posix()], capture_output=True, encoding="utf-8", errors="replace",
+                          env=env, timeout=30)
 
 
 @pytest.mark.parametrize("key", [None, "", "   "])
-def test_empty_key_fails_with_guide(key):
-    r = run_bash(step("인증키")["run"], key)
+def test_empty_key_fails_with_guide(key, tmp_path):
+    r = run_bash(step("인증키")["run"], key, tmp_path)
     assert r.returncode == 1
     assert "::error::" in r.stdout and "Secrets and variables" in r.stdout
     assert "::add-mask::" not in r.stdout
 
 
 @pytest.mark.parametrize("raw", [FAKE_DECODED, FAKE_ENCODED, FAKE_ENCODED_LOWER, f"  {FAKE_ENCODED}\n"])
-def test_mask_step_registers_every_key_form(raw):
+def test_mask_step_registers_every_key_form(raw, tmp_path):
     """워크플로의 가리기 단계가 원문·Decoding·URL 인코딩 모양을 모두 ::add-mask::로 등록하고,
     그 목록이 코드의 key_variants()와 같은지 (두 곳이 어긋나지 않게)."""
-    r = run_bash(step("인증키")["run"], raw)
+    assert "python3 -" in step("인증키")["run"]  # 바꿔 끼울 자리가 있는지 (없으면 시험이 헛돎)
+    r = run_bash(step("인증키")["run"], raw, tmp_path)
     assert r.returncode == 0, r.stderr
     lines = r.stdout.splitlines()
     assert lines and all(line.startswith("::add-mask::") for line in lines)  # 키가 그냥 찍히는 줄 없음

@@ -2,6 +2,7 @@
 
 그림과 움직임은 sprites.frame()과 sprites.frame_ms()를 그대로 쓰므로 바탕화면 위젯과 같습니다.
 움직임은 한 바퀴의 프레임을 가로로 이어 붙인 SVG 한 장을 CSS steps()로 한 칸씩 넘깁니다(JavaScript 없음).
+SVG는 <img> data URI로 넣습니다. st.html이 인라인 <svg>를 지워서 그림이 사라지기 때문입니다.
 streamlit을 import하지 않으므로 화면 없이 시험할 수 있습니다.
 """
 from __future__ import annotations
@@ -76,7 +77,7 @@ def animal_html(animal: str, state: Optional[State], label: str = "", cell: int 
             f'<div class="zat-animal" title="{html.escape(label or animal)}" '
             f'style="width:{w}px;height:{h}px;overflow:hidden">'
             f'<div class="zat-strip" data-frames="{k}" style="width:{k * w}px;{anim}">'
-            f'{strip_svg(animal, state, cell)}</div></div>')
+            f'{_img(strip_svg(animal, state, cell), label or animal, k * w, h, "display:block")}</div></div>')
 
 
 def icon_svg(animal: str, cell: float = 1.25) -> str:
@@ -86,12 +87,16 @@ def icon_svg(animal: str, cell: float = 1.25) -> str:
     return _svg(body, vb, sprites.COLS * cell, sprites.ROWS * cell, animal)
 
 
+def _img(svg: str, alt: str, width: float, height: float, style: str) -> str:
+    """SVG를 <img> data URI로. st.html은 인라인 <svg>를 지우므로 웹 화면에는 늘 이 방식으로 넣습니다."""
+    data = base64.b64encode(svg.encode("utf-8")).decode("ascii")
+    return (f'<img src="data:image/svg+xml;base64,{data}" alt="{html.escape(alt)}" '
+            f'width="{_num(width)}" height="{_num(height)}" style="{style};image-rendering:pixelated">')
+
+
 def icon_img(animal: str, cell: float = 1.25) -> str:
     """icon_svg를 <img>로 (마크다운 안에 넣기 좋게)."""
-    data = base64.b64encode(icon_svg(animal, cell).encode("utf-8")).decode("ascii")
-    return (f'<img src="data:image/svg+xml;base64,{data}" alt="{html.escape(animal)}" '
-            f'width="{_num(sprites.COLS * cell)}" height="{_num(sprites.ROWS * cell)}" '
-            f'style="vertical-align:middle;image-rendering:pixelated">')
+    return _img(icon_svg(animal, cell), animal, sprites.COLS * cell, sprites.ROWS * cell, "vertical-align:middle")
 
 
 def who_html(cfg, who: str) -> str:

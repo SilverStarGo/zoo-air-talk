@@ -144,3 +144,25 @@ def test_no_streamlit_import():
     mods = {a.name for n in ast.walk(tree) if isinstance(n, ast.Import) for a in n.names}
     mods |= {n.module for n in ast.walk(tree) if isinstance(n, ast.ImportFrom) and n.module}
     assert not any(m.split(".")[0] in {"streamlit", "tkinter"} for m in mods)
+
+
+def embedded_svg(html):
+    data = re.search(r'src="data:image/svg\+xml;base64,([^"]+)"', html).group(1)
+    return base64.b64decode(data).decode("utf-8")
+
+
+@pytest.mark.parametrize("animal", [*ANIMALS, "고양이"])
+@pytest.mark.parametrize("state", STATES)
+def test_animal_html_has_no_inline_svg(animal, state):
+    """st.html은 인라인 <svg>를 지웁니다(PC에서 카드가 빈칸으로 나온 버그). 그림은 <img> data URI로만 넣습니다."""
+    html = pixel_web.animal_html(animal, state, label=f"{animal} 상태")
+    assert "<svg" not in html.lower()
+    assert html.count("data:image/svg+xml;base64,") == 1
+    assert embedded_svg(html) == pixel_web.strip_svg(animal, state)
+    k = pixel_web.cycle_frames(animal, state)
+    assert f'width="{k * 154}" height="168"' in html and "display:block" in html
+    assert f'alt="{animal} 상태"' in html
+
+
+def test_icon_img_has_no_inline_svg():
+    assert "<svg" not in pixel_web.icon_img("곰").lower()

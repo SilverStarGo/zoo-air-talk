@@ -64,6 +64,15 @@ python -m src.main
 - 기록은 `data/zoo.db`에 쌓이고, 자정이 지나면 전날의 "단톡방 상"을 올립니다.
 - 하루 호출 수는 3곳 × 144번 = 432번으로, 하루 한도 500번 안에 들어갑니다.
 
+**GitHub Actions에서 API 접속 시험** (수동 실행만, `.github/workflows/api-check.yml`)
+
+해외에 있는 GitHub Actions 실행기에서도 `apis.data.go.kr`이 응답하는지 확인하는 시험입니다.
+- **Secret 등록:** 저장소 Settings → Secrets and variables → Actions → New repository secret에서 이름을 `AIRKOREA_SERVICE_KEY`로, 값을 인증키로 넣습니다. Decoding 키를 권합니다. 비어 있으면 호출하지 않고 등록 안내와 함께 실패로 끝납니다.
+- **실행:** Actions 탭 → "API 접속 시험" → Run workflow를 누릅니다. Run workflow 버튼은 워크플로 파일이 기본 브랜치(main)에 있어야 보이므로, 이 워크플로를 넣는 PR을 머지한 뒤에 실행할 수 있습니다.
+- **호출 수:** 한 번 실행에 측정소 3곳 × 1번 = **호출 3건**을 씁니다. 자동 실행(schedule, push)은 없습니다. PC에서 10분 수집(하루 432건)을 같은 키로 돌리는 날에는 시험을 22번 넘게 돌리면 하루 한도 500건을 넘으니 주의하세요.
+- **결과:** 측정소마다 HTTP 상태, 결과 건수, 응답 시간, 실패 시 오류 종류가 한 줄씩 나오고, 실행기의 나라·지역과 IP 대역(앞 두 자리)이 한 줄 나옵니다. 수집 결과는 저장하지 않습니다(DB·artifact 없음).
+- **키 가리기:** GitHub는 Secret 원문만 로그에서 가립니다. 그래서 워크플로가 맨 먼저 원문, Decoding 값, URL 인코딩 모양을 모두 `::add-mask::`로 등록합니다. 프로그램도 오류 문구, DB, 로그(예외 추적 포함)에서 이 모든 모양을 `***`로 바꿉니다.
+
 **화면**
 
 ```bash

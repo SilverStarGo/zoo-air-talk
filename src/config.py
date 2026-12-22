@@ -2,9 +2,11 @@
 from __future__ import annotations
 
 import os
+import re
 from dataclasses import dataclass, field
 from pathlib import Path
-from urllib.parse import unquote
+from typing import Optional
+from urllib.parse import quote, quote_plus, unquote
 
 import yaml
 
@@ -84,6 +86,22 @@ def load_config(path: str | Path) -> Config:
         stations=stations,
         thresholds=Thresholds(**raw_th),
     )
+
+
+def key_variants(raw: Optional[str]) -> set[str]:
+    """인증키가 글 속에 나타날 수 있는 모든 모양: 받은 그대로, 앞뒤 공백 없앤 것, Decoding 값,
+    URL에 실릴 때의 인코딩 모양(quote, quote_plus, 소문자 %xx). 로그·오류에서 가릴 때 씁니다.
+    (GitHub Actions도 Secret 원문만 가리므로, 워크플로가 이 값들을 ::add-mask::로 등록합니다.)"""
+    if not raw:
+        return set()
+    out = {raw, raw.strip()}
+    key = raw.strip()
+    dec = unquote(key) if "%" in key else key
+    out.add(dec)
+    for enc in (quote(dec, safe=""), quote_plus(dec), quote(dec)):
+        out.add(enc)
+        out.add(re.sub(r"%[0-9A-F]{2}", lambda m: m.group(0).lower(), enc))
+    return {v for v in out if v}
 
 
 def get_service_key() -> str:

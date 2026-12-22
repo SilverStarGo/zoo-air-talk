@@ -141,7 +141,7 @@ class Runner:
         day = now.astimezone(KST).date()
         if self.last_day is not None and day != self.last_day and self.on_new_day:
             try:
-                self.on_new_day(self.store, now)  # 시상 (summary 단계에서 연결)
+                self.on_new_day(self.store, now)  # 전날 시상 (summary.on_new_day)
             except Exception:
                 log.exception("시상 중 오류")
         self.last_day = day
@@ -175,7 +175,8 @@ def main(argv: Optional[list[str]] = None) -> int:
     if not path.exists():
         path = Path("config.example.yaml")
     cfg = load_config(path)
-    runner = Runner(cfg, Store(cfg.db_path))
+    from src import summary
+    runner = Runner(cfg, Store(cfg.db_path), on_new_day=lambda store, now: summary.on_new_day(store, now, cfg))
     if args.once:
         for m in runner.run_cycle():
             print(f"[{m.kind}] {m.station or '알림'}: {m.text}")

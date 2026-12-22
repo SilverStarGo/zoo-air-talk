@@ -80,3 +80,9 @@ def test_demo_db_must_differ_from_real_db(demo_cfg):
     demo_cfg.demo_db_path = demo_cfg.db_path
     with pytest.raises(ValueError):
         open_demo_store(demo_cfg)
+
+
+def test_replay_posts_awards_at_midnight(replayed):
+    awards = [m for m in replayed.messages(since()) if m.kind == "award"]
+    assert awards and all(m.posted_at.date() == date(2026, 12, 22) for m in awards)
+    assert any("잠꾸러기상" in m.text and "강남구" in m.text for m in awards)

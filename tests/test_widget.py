@@ -119,32 +119,85 @@ def test_relative_db_path_is_from_repo_root(cfg):
     assert widget._db_path(cfg) == widget.ROOT / "data" / "zoo.db"
 
 
-def test_window_code_runs_with_fake_tkinter(cfg, db):
-    """화면이 없는 곳에서 가짜 tkinter로 run()을 돌려, 창 만들기·새로 읽기 예약에 오류가 없는지 봅니다."""
+def fake_tk():
     fake = types.ModuleType("tkinter")
     root = mock.MagicMock()
     root.winfo_reqwidth.return_value = 300
-    root.winfo_reqheight.return_value = 90
+    root.winfo_reqheight.return_value = 200
     root.winfo_screenwidth.return_value = 1920
     root.winfo_screenheight.return_value = 1080
     fake.Tk = mock.MagicMock(return_value=root)
     fake.Frame = mock.MagicMock()
-    labels = []
+    made = {"Label": [], "Canvas": []}
 
-    def make_label(*a, **k):
-        lb = mock.MagicMock()
-        labels.append(lb)
-        return lb
-    fake.Label = make_label
+    def maker(kind):
+        def make(*a, **k):
+            w = mock.MagicMock()
+            w.kwargs = k
+            made[kind].append(w)
+            return w
+        return make
+    fake.Label = maker("Label")
+    fake.Canvas = maker("Canvas")
+    return fake, root, made
+
+
+def test_window_code_runs_with_fake_tkinter(cfg, db):
+    """화면이 없는 곳에서 가짜 tkinter로 run()을 돌려, 창 만들기와 두 반복(새로 읽기·다시 그리기)을 봅니다."""
+    fake, root, made = fake_tk()
     cfg.db_path = str(db)
-    with mock.patch.dict(sys.modules, {"tkinter": fake}):
-        widget.run(cfg, refresh_ms=1234)
+    with mock.patch.dict(sys.modules, {"tkinter": fake}), mock.patch.object(widget, "draw_animal") as draw:
+        widget.run(cfg, refresh_ms=60000, anim_ms=125)
     root.attributes.assert_any_call("-topmost", True)
     root.overrideredirect.assert_called_once_with(True)
-    root.after.assert_called_once()
-    assert root.after.call_args[0][0] == 1234
-    root.geometry.assert_called_with("+1596+918")
-    texts = [c.kwargs.get("text") for lb in labels for c in lb.configure.call_args_list]
-    assert any(t and "🐻 곰" in t for t in texts)
+    delays = sorted(c.args[0] for c in root.after.call_args_list)
+    assert delays == [125, 60000]  # 1분 새로 읽기와 짧은 다시 그리기가 따로 예약됨
+    assert len(made["Canvas"]) == 3  # 동물마다 캔버스 자리
+    assert all(c.kwargs["width"] == widget.CANVAS_SIZE for c in made["Canvas"])
+    # 첫 프레임에 동물마다 draw_animal이 한 번씩, 읽은 상태와 함께 불림
+    assert [(c.args[1], c.args[2], c.args[3]) for c in draw.call_args_list] == [
+        ("곰", State.AIR_OK, 0), ("토끼", State.STALE, 0), ("여우", None, 0)]
+    texts = [c.kwargs.get("text") for lb in made["Label"] for c in lb.configure.call_args_list]
+    assert any(t and "🐻 곰 · 뛰어놂" in t for t in texts)
+    assert any(t and "12-22 12:00 · PM2.5 19" in t for t in texts)
     assert any(t and "출처: 한국환경공단 에어코리아" in t for t in texts)
+    root.geometry.assert_called_with("+1596+808")
     root.mainloop.assert_called_once()
+
+
+def test_tick_redraws_without_reading_db(cfg, db):
+    """다시 그리기 반복은 DB를 읽지 않고 프레임만 넘깁니다."""
+    fake, root, made = fake_tk()
+    cfg.db_path = str(db)
+    with mock.patch.dict(sys.modules, {"tkinter": fake}), mock.patch.object(widget, "draw_animal") as draw:
+        widget.run(cfg, refresh_ms=60000, anim_ms=125)
+        tick = next(c.args[1] for c in root.after.call_args_list if c.args[0] == 125)
+        with mock.patch.object(widget, "widget_view") as view:
+            tick()
+            tick()
+            view.assert_not_called()
+    assert [c.args[3] for c in draw.call_args_list] == [0, 0, 0, 1, 1, 1, 2, 2, 2]
+
+
+def test_animator_keeps_frame_and_last_state_when_locked():
+    a = widget.Animator(["종로구", "강남구", "영등포구"], ["곰", "토끼", "여우"])
+    assert a.states == [None, None, None]
+    rows = [widget.WidgetRow("강남구", "", "", "", "", State.STALE),
+            widget.WidgetRow("종로구", "", "", "", "", State.AIR_OK)]
+    a.set_states(widget.WidgetView(rows=rows))
+    assert a.states == [State.AIR_OK, State.STALE, None]  # 측정소 이름으로 맞춤
+    calls = []
+    a.step(["c1", "c2", "c3"], draw=lambda *x: calls.append(x))
+    a.step(["c1", "c2", "c3"], draw=lambda *x: calls.append(x))
+    assert calls[0] == ("c1", "곰", State.AIR_OK, 0) and calls[-1] == ("c3", "여우", None, 1)
+    a.set_states(widget.WidgetView(notice=widget.TRY_LATER))
+    assert a.states == [State.AIR_OK, State.STALE, None] and a.frame == 2
+    a.set_states(widget.WidgetView(notice=widget.NO_DATA))
+    assert a.states == [None, None, None]
+
+
+@pytest.mark.parametrize("state", [None, *State])
+def test_draw_animal_accepts_every_state(state):
+    canvas = mock.MagicMock()
+    widget.draw_animal(canvas, "곰", state, frame=3)
+    canvas.delete.assert_called_once_with("all")  # 그림 방식이 정해지기 전에는 비우기만

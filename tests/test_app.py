@@ -79,11 +79,14 @@ def test_chat_rows_time_is_kst(cfg):
 
 # ---- AppTest ----
 def _write_config(tmp_path):
-    cfg_text = ((ROOT / "config.example.yaml").read_text(encoding="utf-8")
-                .replace('"data/zoo.db"', f'"{tmp_path / "zoo.db"}"')
-                .replace('"data/demo.db"', f'"{tmp_path / "demo.db"}"'))
+    # 글자 바꾸기 대신 YAML로 다시 써서, Windows 경로의 \\도 올바르게 저장되게 합니다.
+    import yaml
+
+    data = yaml.safe_load((ROOT / "config.example.yaml").read_text(encoding="utf-8"))
+    data["db_path"] = str(tmp_path / "zoo.db")
+    data["demo_db_path"] = str(tmp_path / "demo.db")
     p = tmp_path / "config.yaml"
-    p.write_text(cfg_text, encoding="utf-8")
+    p.write_text(yaml.safe_dump(data, allow_unicode=True), encoding="utf-8")
     return p
 
 

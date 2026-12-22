@@ -21,6 +21,14 @@ from src.models import KST, Message, State, StateSpan  # noqa: E402
 
 # 임시 그림(이모지). 나중에 그림 파일로 바꿀 때 이 두 곳만 고칩니다.
 FACE = {State.STALE: "💤", State.MISSING: "🍚", State.AIR_BAD: "😷", State.LATENCY: "🐢", State.AIR_OK: "🏃"}
+# 동물의 모습을 짧은 말로 (기획서 3-1 상태별 표현). 위젯처럼 좁은 화면에서 씁니다.
+MOOD = {
+    State.STALE: "잠듦",
+    State.MISSING: "배고픔",
+    State.AIR_BAD: "마스크",
+    State.LATENCY: "느릿느릿",
+    State.AIR_OK: "뛰어놂",
+}
 STATE_LABEL = {
     State.STALE: "갱신 정지",
     State.MISSING: "결측",

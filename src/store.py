@@ -54,6 +54,22 @@ class Store:
         self.conn.row_factory = sqlite3.Row
         self.init_schema()
 
+    @classmethod
+    def open_readonly(cls, db_path: str | Path, timeout: float = 2.0) -> "Store":
+        """DB를 읽기 전용(sqlite mode=ro)으로 엽니다. 파일을 만들거나 표를 만들지 않습니다.
+
+        수집기가 같은 DB에 쓰는 중이어도 안전하게 읽기 위한 것입니다(위젯 등).
+        파일이 없으면 FileNotFoundError, 잠겨 있으면 읽을 때 sqlite3.OperationalError가 납니다.
+        """
+        path = Path(db_path)
+        if not path.exists():
+            raise FileNotFoundError(f"DB 파일이 없습니다: {path}")
+        store = cls.__new__(cls)
+        store.conn = sqlite3.connect(f"{path.resolve().as_uri()}?mode=ro", uri=True, timeout=timeout,
+                                     check_same_thread=False)
+        store.conn.row_factory = sqlite3.Row
+        return store
+
     def close(self) -> None:
         self.conn.close()
 

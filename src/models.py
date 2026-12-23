@@ -39,6 +39,7 @@ class CallResult:
     id: Optional[int] = None  # DB에 저장된 뒤의 호출 번호
     item_count: Optional[int] = None  # DB에서 읽은 호출의 항목 수 (그때 items는 비어 있음)
     runner: Optional[str] = None  # 호출한 실행기 (예: "Microsoft AS8075 20.161.x.x", 내 PC는 "local")
+    attempt: Optional[int] = 1  # 같은 바퀴에서 몇 번째 시도인지 (1 = 첫 호출, 2 = 다시 부른 호출). 예전 DB 줄은 None
 
     @property
     def ok(self) -> bool:

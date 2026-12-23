@@ -10,6 +10,11 @@ api:
   ver: "1.3"
   num_of_rows: 100
   timeout_sec: 10
+  # 일시적인 실패(타임아웃·연결 오류)에만 retry_wait_sec초 기다렸다가 retry_count번 더 부릅니다.
+  # HTTP 4xx·5xx, API 오류 코드, 응답 해석 오류는 다시 불러도 낫지 않으므로 다시 부르지 않습니다.
+  # 시도마다 calls에 한 줄씩 남습니다(attempt = 1, 2, …). 0이면 다시 부르지 않습니다.
+  retry_count: 1
+  retry_wait_sec: 3
 
 collect_interval_min: 10
 

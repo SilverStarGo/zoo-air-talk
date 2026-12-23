@@ -21,7 +21,7 @@ from src.models import KST, CallResult, Finding, Message, Record, State, StateSp
 SCHEMA = """
 CREATE TABLE IF NOT EXISTS calls(
     id INTEGER PRIMARY KEY, station TEXT, called_at TEXT, status_code INTEGER,
-    elapsed_ms REAL, error TEXT, item_count INTEGER, runner TEXT);
+    elapsed_ms REAL, error TEXT, item_count INTEGER, runner TEXT, attempt INTEGER);
 CREATE TABLE IF NOT EXISTS records(
     id INTEGER PRIMARY KEY, station TEXT, data_time TEXT, pm10 REAL, pm25 REAL,
     khai_grade INTEGER, call_id INTEGER, UNIQUE(station, data_time));
@@ -251,8 +251,11 @@ class Store:
 
     def _migrate(self) -> None:
         """예전 DB에 없는 칸을 더합니다 (SQLite·PostgreSQL 둘 다). 있으면 아무것도 안 함."""
-        if "runner" not in self._columns("calls"):
+        cols = self._columns("calls")
+        if "runner" not in cols:
             self.conn.execute("ALTER TABLE calls ADD COLUMN runner TEXT")
+        if "attempt" not in cols:
+            self.conn.execute("ALTER TABLE calls ADD COLUMN attempt INTEGER")
 
     # ---- meta (key/value) ----
     def get_meta(self, key: str) -> Optional[str]:
@@ -277,10 +280,10 @@ class Store:
     # ---- calls ----
     def add_call(self, call: CallResult) -> int:
         cur = self.conn.execute(
-            "INSERT INTO calls(station, called_at, status_code, elapsed_ms, error, item_count, runner) "
-            "VALUES(?,?,?,?,?,?,?)",
+            "INSERT INTO calls(station, called_at, status_code, elapsed_ms, error, item_count, runner, attempt) "
+            "VALUES(?,?,?,?,?,?,?,?)",
             (call.station, _iso(call.called_at), call.status_code, call.elapsed_ms, call.error, len(call.items),
-             call.runner or "local"),
+             call.runner or "local", call.attempt or 1),
         )
         self.conn.commit()
         call.id = cur.lastrowid
@@ -293,7 +296,8 @@ class Store:
         ).fetchall()
         return [
             CallResult(r["station"], _dt(r["called_at"]), r["status_code"], r["elapsed_ms"], r["error"], [], r["id"],
-                       r["item_count"], r["runner"] if "runner" in r.keys() else None)
+                       r["item_count"], r["runner"] if "runner" in r.keys() else None,
+                       r["attempt"] if "attempt" in r.keys() else None)
             for r in rows
         ]
 

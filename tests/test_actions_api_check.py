@@ -153,6 +153,7 @@ def test_collector_loop_hides_key_in_db_and_logs(monkeypatch, tmp_path, raising_
 
     monkeypatch.setenv("AIRKOREA_SERVICE_KEY", FAKE_ENCODED_LOWER)
     cfg = load_config(ROOT / "config.example.yaml")
+    cfg.api = {**cfg.api, "retry_wait_sec": 0}  # 시험에서는 기다리지 않음
     db = tmp_path / "zoo.db"
     store = Store(db)
     store.init_schema()
@@ -164,6 +165,10 @@ def test_collector_loop_hides_key_in_db_and_logs(monkeypatch, tmp_path, raising_
     con.close()
     assert "serviceKey=***" in dump
     assert_no_key(dump)
+    con = sqlite3.connect(db)
+    attempts = sorted(r[0] for r in con.execute("SELECT attempt FROM calls"))
+    con.close()
+    assert attempts == [1, 1, 1, 2, 2, 2]  # 연결 오류라 다시 부른 줄도 가려짐
     assert_no_key(caplog.text)
 
 

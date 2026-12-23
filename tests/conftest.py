@@ -13,7 +13,9 @@ SAMPLES = ROOT / "samples"
 
 @pytest.fixture
 def cfg():
-    return load_config(ROOT / "config.example.yaml")
+    c = load_config(ROOT / "config.example.yaml")
+    c.api = {**c.api, "retry_wait_sec": 0}  # 시험에서는 다시 부르기 전에 기다리지 않음 (횟수는 설정 그대로)
+    return c
 
 
 @pytest.fixture

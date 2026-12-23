@@ -1,0 +1,67 @@
+# 수집: 에어코리아 API를 한 바퀴 불러 Supabase(PostgreSQL)에 저장합니다.
+# 지금은 수동 실행(workflow_dispatch)만 있습니다. Supabase 연결을 확인한 뒤 10분마다 돌리려면
+# 아래 on: 에 다음 두 줄을 더하세요 (GitHub cron은 UTC, 몇 분씩 늦게 도는 일이 흔함):
+#
+#   schedule:
+#     - cron: "*/10 * * * *"
+#
+# 호출 수: 한 번에 측정소 3곳 = 3건, 10분마다면 하루 432건 (한도 500건).
+# 같은 키로 PC 수집을 함께 돌리면 한도를 넘으니, 켜기 전에 PC 수집을 멈추세요.
+name: 수집
+
+on:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: collect          # 두 번 겹쳐 돌지 않게 (앞 실행이 끝날 때까지 기다림)
+  cancel-in-progress: false
+
+jobs:
+  collect:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    env:
+      AIRKOREA_SERVICE_KEY: ${{ secrets.AIRKOREA_SERVICE_KEY }}
+      DATABASE_URL: ${{ secrets.SUPABASE_DB_URL }}
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          persist-credentials: false
+
+      - name: 비밀 확인과 가리기
+        # 표준 라이브러리만 써서 의존성 설치 전에 돌립니다. 인증키와 DB 비밀번호의 모든 모양을 ::add-mask::로
+        # 등록하고(로그에 안 보임), 비어 있으면 호출 없이 안내와 함께 실패합니다.
+        run: python3 -m src.secret_forms github-mask
+
+      - uses: actions/setup-python@v7
+        with:
+          python-version: "3.12"
+          cache: pip
+
+      - name: 의존성 설치
+        run: pip install -r requirements.txt
+
+      - name: 실행기 정보 (ZOO_RUNNER)
+        continue-on-error: true
+        run: |
+          curl -s --max-time 5 https://ipinfo.io/json > runner.json || true
+          python - <<'PY' || echo "ZOO_RUNNER=github-actions unknown" >> "$GITHUB_ENV"
+          import json, os
+          d = json.load(open("runner.json"))
+          ip = d.get("ip", "")
+          net = ".".join(ip.split(".")[:2]) + ".x.x" if ip.count(".") == 3 else "?"
+          asn, _, org = d.get("org", "? ?").partition(" ")
+          name = (org.split() or ["?"])[0].strip(",.")
+          runner = f"{name} {asn} {net} {d.get('country', '?')}-{d.get('region', '?')}"
+          runner = " ".join(runner.split())[:120]
+          print("실행기:", runner)
+          with open(os.environ["GITHUB_ENV"], "a", encoding="utf-8") as f:
+              f.write(f"ZOO_RUNNER={runner}\n")
+          PY
+          rm -f runner.json
+
+      - name: 한 바퀴 수집 (호출 3건, Supabase에 저장)
+        run: python -m src.main --once

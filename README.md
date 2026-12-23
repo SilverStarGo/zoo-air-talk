@@ -73,6 +73,27 @@ python -m src.main
 - **결과:** 측정소마다 HTTP 상태, 결과 건수, 응답 시간, 실패 시 오류 종류가 한 줄씩 나오고, 실행기의 나라·지역과 IP 대역(앞 두 자리)이 한 줄 나옵니다. 맨 앞에는 "키 모양: 길이 88, % 없음, 따옴표 없음, 공백 없음 → Decoding 키 모양"처럼 Secret 값의 모양만 한 줄 나옵니다(키 내용은 한 글자도 나오지 않음). HTTP 403이 나면 이 줄로 따옴표·공백·일부만 복사 같은 등록 실수인지 먼저 가립니다. 수집 결과는 저장하지 않습니다(DB·artifact 없음).
 - **키 가리기:** GitHub는 Secret 원문만 로그에서 가립니다. 그래서 워크플로가 맨 먼저 원문, Decoding 값, URL 인코딩 모양을 모두 `::add-mask::`로 등록합니다. 프로그램도 오류 문구, DB, 로그(예외 추적 포함)에서 이 모든 모양을 `***`로 바꿉니다.
 
+**GitHub Actions 수집 + Supabase 저장** (`.github/workflows/collect.yml`, 지금은 수동 실행만)
+
+수집을 내 PC 대신 GitHub Actions가 하고, 기록은 Supabase(PostgreSQL)에 쌓는 방식입니다. 환경변수 `DATABASE_URL`이 `postgresql://`로 시작하면 프로그램이 PostgreSQL을 쓰고, 없으면 지금처럼 `data/zoo.db`(SQLite)를 씁니다. 발표용 데이터(`data/demo.db`)는 늘 내 PC의 SQLite입니다.
+
+준비 순서:
+1. [Supabase](https://supabase.com)에서 새 프로젝트를 만듭니다. 지역(Region)은 **Northeast Asia (Seoul)** 를 고릅니다. DB 비밀번호는 비밀번호 관리 프로그램 같은 안전한 곳에 둡니다.
+2. 프로젝트 위쪽의 **Connect**에서 **Session pooler** 주소(`postgresql://postgres.….pooler.supabase.com:5432/postgres` 꼴)를 복사하고, `[YOUR-PASSWORD]` 자리에 DB 비밀번호를 넣습니다. 비밀번호에 `@` `/` `:` `#` 같은 글자가 있으면 URL 인코딩(`@` → `%40`)해서 넣습니다.
+   - **Direct connection**(`db.….supabase.co:5432`)은 쓰지 마세요. IPv6 전용인데 GitHub 실행기는 IPv6로 나가지 못해 접속이 안 됩니다.
+3. GitHub 저장소 Settings → Secrets and variables → Actions → New repository secret에서 이름을 `SUPABASE_DB_URL`로, 값을 2의 주소로 등록합니다. `AIRKOREA_SERVICE_KEY`도 등록되어 있어야 합니다.
+4. Actions 탭 → "수집" → Run workflow로 한 번 돌려 봅니다(호출 3건). 표는 처음 실행할 때 프로그램이 만듭니다.
+5. Supabase의 Table Editor에서 `calls`, `records`, `messages`에 줄이 생겼는지 확인합니다. `calls.runner`에 실행기 회사·대역(예: `Microsoft AS8075 20.161.x.x US-Virginia`)이 남습니다.
+6. 연결을 확인한 뒤 10분마다 돌리려면 `collect.yml` 맨 위 주석대로 `schedule`을 더합니다. 이때 같은 키로 PC 수집을 함께 돌리면 하루 한도 500건을 넘으니 PC 수집은 멈춥니다.
+
+알아 둘 것:
+- **비밀번호와 접속 문자열은 채팅, 이슈, 커밋, 파일 어디에도 적지 않습니다.** GitHub Secret과 내 PC의 환경변수에만 넣습니다. 프로그램은 로그·오류·DB에 남는 글에서 비밀번호와 인증키를 `***`로 가리고, 워크플로는 둘 다 `::add-mask::`로 등록합니다.
+- **무료 플랜은 7일 동안 활동이 없으면 프로젝트가 일시 정지됩니다.** 10분 수집을 켜 두면 활동이 계속 생기지만, 수동 실행만 하는 동안에는 멈출 수 있습니다. 멈추면 Supabase 대시보드에서 다시 켭니다(Restore).
+- **보안:** 프로그램은 모든 표에 행 수준 보안(RLS)을 켭니다(정책 없음). Supabase는 public 스키마의 표를 anon 키로 REST API에 공개하는데, RLS가 켜져 있으면 anon 키로는 아무것도 읽거나 쓸 수 없습니다. 우리 프로그램은 DB 비밀번호로 직접 붙으므로 영향을 받지 않습니다.
+- **내 PC에서 Supabase 기록 보기:** 환경변수 `DATABASE_URL`에 같은 주소를 넣고 `streamlit run src/app.py`나 `python -m src.report`를 실행합니다. 바탕화면 위젯과 incident-report 스크립트는 아직 내 PC의 SQLite만 읽습니다.
+- **하루 시상·변화 대사:** `--once`로 매번 새로 시작해도 마지막으로 돈 날짜, 시상한 날, 변화 대사 시각을 DB의 `meta` 표에 두므로, 날짜가 바뀐 뒤 첫 실행에서 한 번만 시상하고 변화 대사의 3시간 쉬는 시간도 지켜집니다.
+- **시험 워크플로** (`.github/workflows/tests.yml`): pull request마다 PostgreSQL 컨테이너를 띄워 pytest 전체를 SQLite와 PostgreSQL 둘 다로 돌립니다. 실제 API와 Secret은 쓰지 않습니다. 내 PC에서 PostgreSQL로도 시험하려면 시험용 DB 주소를 `TEST_DATABASE_URL`에 넣습니다(시험마다 새 스키마를 만들고 지우며, 다른 표는 건드리지 않습니다).
+
 **화면**
 
 ```bash
@@ -155,7 +176,7 @@ python -m src.report --date 2026-12-21
 python -m pytest -q
 ```
 
-결과는 `501 passed`입니다. 실제 API는 부르지 않고, `samples/`의 가짜 응답과 테스트 안에서 만든 데이터로 시험합니다.
+결과는 `608 passed, 26 skipped`입니다(skipped는 `TEST_DATABASE_URL`이 없을 때 건너뛰는 PostgreSQL 시험이고, 넣으면 `634 passed`). 실제 API는 부르지 않고, `samples/`의 가짜 응답과 테스트 안에서 만든 데이터로 시험합니다.
 
 | 기획서 7-1 시험 | 파일 | 결과 |
 |---|---|---|

@@ -7,10 +7,11 @@
 from __future__ import annotations
 
 import argparse
+import json
 import logging
 import random
 import time
-from datetime import datetime, timedelta
+from datetime import date, datetime, timedelta
 from pathlib import Path
 from typing import Callable, Optional
 
@@ -20,9 +21,12 @@ from src.config import Config, load_config
 from src.dialogue import Dialogue
 from src.models import KST, Finding, Message, State
 from src.state import all_asleep, decide
-from src.store import Store
+from src.store import Store, open_store
 
 log = logging.getLogger("zoo-air-talk")
+LAST_DAY_KEY = "last_cycle_day"   # meta: 마지막으로 돈 날짜 (KST, YYYY-MM-DD)
+AWARDED_KEY = "last_award_for"    # meta: 마지막으로 시상한 날 (그 전날의 날짜)
+CHANGE_POSTS_KEY = "last_change_posts"  # meta: 측정소별·방향별 마지막 변화 대사 시각 (JSON)
 
 RECORD_LOOKBACK = timedelta(hours=24)
 
@@ -45,8 +49,25 @@ class Runner:
         self.fetch = fetch
         self.rng = rng or random.Random()
         self.on_new_day = on_new_day
-        self.last_change_posts: dict[str, dict] = {s.name: {} for s in cfg.stations}
+        # 변화 대사를 같은 방향으로 마지막에 올린 시각. --once로 매번 새로 시작해도 쉬는 시간이 지켜지도록 DB에도 둠
+        self.last_change_posts: dict[str, dict] = self._load_change_posts()
         self.last_day = None
+
+    def _load_change_posts(self) -> dict[str, dict]:
+        out: dict[str, dict] = {s.name: {} for s in self.cfg.stations}
+        try:
+            saved = json.loads(self.store.get_meta(CHANGE_POSTS_KEY) or "{}")
+            for station, by_dir in saved.items():
+                if station in out:
+                    out[station] = {d: datetime.fromisoformat(t).astimezone(KST) for d, t in by_dir.items()}
+        except (ValueError, TypeError, AttributeError):
+            log.warning("저장된 변화 대사 기록을 읽지 못해 비우고 시작합니다")
+        return out
+
+    def _save_change_posts(self) -> None:
+        data = {st: {d: t.isoformat() for d, t in by_dir.items()} for st, by_dir in self.last_change_posts.items()
+                if by_dir}
+        self.store.set_meta(CHANGE_POSTS_KEY, json.dumps(data, ensure_ascii=False, sort_keys=True))
 
     def _call_lookback(self) -> timedelta:
         th = self.cfg.thresholds
@@ -112,6 +133,7 @@ class Runner:
             if res:
                 direction, text = res
                 self.last_change_posts[st.name][direction] = now
+                self._save_change_posts()
                 msgs.append(self._post(Message(st.name, now, state, text, "change")))
         return state, changed, findings, msgs
 
@@ -138,13 +160,28 @@ class Runner:
         return msgs
 
     def _maybe_new_day(self, now: datetime) -> None:
+        """날짜가 바뀐 뒤 처음 도는 바퀴에서 한 번만 전날 시상을 합니다.
+        마지막으로 돈 날짜(LAST_DAY_KEY)와 마지막으로 시상한 날짜(AWARDED_KEY)를 DB의 meta 표에 두므로,
+        GitHub Actions처럼 --once로 매번 새로 시작해도 같은 날을 두 번 시상하지 않습니다.
+        시상이 실패하면 날짜를 넘기지 않아 다음 바퀴에 다시 시도합니다."""
         day = now.astimezone(KST).date()
-        if self.last_day is not None and day != self.last_day and self.on_new_day:
-            try:
-                self.on_new_day(self.store, now)  # 전날 시상 (summary.on_new_day)
-            except Exception:
-                log.exception("시상 중 오류")
-        self.last_day = day
+        last = self.last_day
+        if last is None:
+            stored = self.store.get_meta(LAST_DAY_KEY)
+            last = date.fromisoformat(stored) if stored else None
+        if last is not None and day > last and self.on_new_day:
+            prev = (day - timedelta(days=1)).isoformat()
+            if self.store.get_meta(AWARDED_KEY) != prev:
+                try:
+                    self.on_new_day(self.store, now)  # 전날 시상 (summary.on_new_day)
+                except Exception:
+                    log.exception("시상 중 오류")
+                    self.last_day = last
+                    return
+                self.store.set_meta(AWARDED_KEY, prev)
+        if last is None or day >= last:
+            self.last_day = day
+            self.store.set_meta(LAST_DAY_KEY, day.isoformat())
 
     def _post(self, msg: Message) -> Message:
         self.store.add_message(msg)
@@ -177,7 +214,7 @@ def main(argv: Optional[list[str]] = None) -> int:
         path = Path("config.example.yaml")
     cfg = load_config(path)
     from src import summary
-    runner = Runner(cfg, Store(cfg.db_path), on_new_day=lambda store, now: summary.on_new_day(store, now, cfg))
+    runner = Runner(cfg, open_store(cfg), on_new_day=lambda store, now: summary.on_new_day(store, now, cfg))
     if args.once:
         for m in runner.run_cycle():
             print(f"[{m.kind}] {m.station or '알림'}: {m.text}")

@@ -38,6 +38,7 @@ class CallResult:
     items: list[dict] = field(default_factory=list)  # API 원본 항목 (response.body.items)
     id: Optional[int] = None  # DB에 저장된 뒤의 호출 번호
     item_count: Optional[int] = None  # DB에서 읽은 호출의 항목 수 (그때 items는 비어 있음)
+    runner: Optional[str] = None  # 호출한 실행기 (예: "Microsoft AS8075 20.161.x.x", 내 PC는 "local")
 
     @property
     def ok(self) -> bool:

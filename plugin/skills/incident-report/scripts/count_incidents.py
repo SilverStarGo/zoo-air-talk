@@ -8,6 +8,9 @@
   - calls 테이블: 타임아웃, 연결 오류, HTTP 오류, API 오류 코드 (그 밖의 실패는 기타 오류)
   - findings 테이블: 결측, 갱신 정지, 응답 지연 (10분마다 판정하므로 횟수는 '판정 횟수'입니다)
 - 근거의 오류 문구에서 인증키는 가립니다.
+- calls_by_runner: 실행기(calls.runner, 예: "Microsoft AS8075 …", 내 PC는 "local")마다 호출 수·실패 수·실패 종류.
+  GitHub Actions 실행기 회사에 따라 접속이 갈리는지 볼 때 씁니다. runner 칸이 없는 예전 DB는 "(기록 없음)"으로 셉니다.
+  (findings는 실행기를 모르므로 여기에 넣지 않습니다.)
 """
 from __future__ import annotations
 
@@ -64,8 +67,10 @@ def count(db: Path, day: date) -> dict:
     prefix = day.isoformat()
     conn = open_readonly(db)
     try:
+        has_runner = any(r[1] == "runner" for r in conn.execute("PRAGMA table_info(calls)"))
+        runner_col = "runner" if has_runner else "NULL AS runner"
         calls = conn.execute(
-            "SELECT station, called_at, status_code, error FROM calls WHERE substr(called_at, 1, 10) = ? "
+            f"SELECT station, called_at, status_code, error, {runner_col} FROM calls WHERE substr(called_at, 1, 10) = ? "
             "ORDER BY called_at, id", (prefix,)).fetchall()
         findings = conn.execute(
             "SELECT station, kind, judged_at, evidence FROM findings WHERE substr(judged_at, 1, 10) = ? "
@@ -83,9 +88,15 @@ def count(db: Path, day: date) -> dict:
         if evidence and len(g["evidence"]) < EVIDENCE_SAMPLES and evidence not in g["evidence"]:
             g["evidence"].append(evidence)
 
+    by_runner: dict[str, dict] = {}
     for c in calls:
         calls_by_station[c["station"]] = calls_by_station.get(c["station"], 0) + 1
         kind = classify_call(c["status_code"], c["error"])
+        r = by_runner.setdefault(mask(c["runner"] or "(기록 없음)"), {"calls": 0, "failed": 0, "kinds": {}})
+        r["calls"] += 1
+        if kind:
+            r["failed"] += 1
+            r["kinds"][kind] = r["kinds"].get(kind, 0) + 1
         if kind:
             add(c["station"], kind, c["called_at"], mask(c["error"] or f"HTTP {c['status_code']}")[:EVIDENCE_LEN])
     for f in findings:
@@ -111,6 +122,7 @@ def count(db: Path, day: date) -> dict:
         db=str(db),
         total_calls=len(calls),
         calls_by_station=calls_by_station,
+        calls_by_runner={k: by_runner[k] for k in sorted(by_runner)},
         incidents=incidents,
         note="결측·갱신 정지·응답 지연의 횟수는 10분마다 한 판정 횟수입니다. 측정값과 통계는 한국환경공단 에어코리아 자료로 직접 계산한 값입니다.",
     )

@@ -68,15 +68,15 @@ def _workflow_function():
 def _config_function():
     import inspect
 
-    from src import config
-    tree = ast.parse(inspect.getsource(config))
+    from src import secret_forms
+    tree = ast.parse(inspect.getsource(secret_forms))
     fn = next(n for n in tree.body if isinstance(n, ast.FunctionDef) and n.name == "describe_key_shape")
     body = fn.body[1:] if isinstance(fn.body[0], ast.Expr) and isinstance(fn.body[0].value, ast.Constant) else fn.body
     return body
 
 
 def test_workflow_copy_is_same_as_config():
-    """워크플로 단계 속 판단이 src/config.py와 글자 단위(문서 문자열 제외)로 같은지."""
+    """워크플로 단계 속 판단이 src/secret_forms.py와 글자 단위(문서 문자열 제외)로 같은지."""
     wf_body = _workflow_function().body
     assert [ast.dump(n) for n in wf_body] == [ast.dump(n) for n in _config_function()]
     assert "print(describe_key_shape(raw))" in step("인증키")["run"]

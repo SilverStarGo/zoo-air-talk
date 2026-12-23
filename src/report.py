@@ -6,6 +6,7 @@ from __future__ import annotations
 
 import argparse
 import json
+import os
 import sys
 from datetime import date, datetime, timedelta
 from pathlib import Path
@@ -17,7 +18,7 @@ from openpyxl.styles import Font
 from src import summary as summary_mod
 from src.config import load_config
 from src.models import KST, Finding
-from src.store import Store
+from src.store import is_postgres_url, open_store
 
 SOURCE = "출처: 한국환경공단 에어코리아 (통계는 직접 계산한 값)"
 KIND_NAMES = {"stale": "갱신 정지", "missing": "결측", "latency": "응답 지연"}
@@ -102,12 +103,12 @@ def main(argv: Optional[list[str]] = None) -> int:
 
     cfg = load_config(args.config or _default_config())
     day = args.date or (datetime.now(KST).date() - timedelta(days=1))
-    db_path = Path(cfg.demo_db_path if args.demo else cfg.db_path)
-    if not db_path.exists():
-        print(f"DB 파일이 없습니다: {db_path}", file=sys.stderr)
-        return 1
-
-    store = Store(db_path)
+    if args.demo or not is_postgres_url(os.environ.get("DATABASE_URL")):
+        db_path = Path(cfg.demo_db_path if args.demo else cfg.db_path)
+        if not db_path.exists():
+            print(f"DB 파일이 없습니다: {db_path}", file=sys.stderr)
+            return 1
+    store = open_store(cfg, demo=args.demo)  # DATABASE_URL이 있으면 PostgreSQL (발표용은 늘 로컬)
     try:
         result = summary_mod.daily(store, day, cfg)
         findings = summary_mod.day_findings(store, day)

@@ -1,0 +1,51 @@
+# 시험: pull request마다, 그리고 수동으로 pytest 전체를 돌립니다.
+# PostgreSQL 컨테이너를 띄워 TEST_DATABASE_URL을 주므로 저장소 시험이 SQLite와 PostgreSQL 둘 다로 돕니다.
+# 실제 API·Secret은 쓰지 않습니다 (시험은 samples/의 가짜 데이터만 씀).
+name: 시험
+
+on:
+  pull_request:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: tests-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  pytest:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    services:
+      postgres:
+        image: postgres:16
+        env:
+          POSTGRES_USER: zoo
+          POSTGRES_PASSWORD: zoo-test-only  # 시험 컨테이너 전용 (이 작업 안에서만 살고 사라짐)
+          POSTGRES_DB: zoo_test
+        ports:
+          - 5432:5432
+        options: >-
+          --health-cmd "pg_isready -U zoo -d zoo_test"
+          --health-interval 5s
+          --health-timeout 5s
+          --health-retries 10
+    env:
+      TEST_DATABASE_URL: postgresql://zoo:zoo-test-only@localhost:5432/zoo_test
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          persist-credentials: false
+
+      - uses: actions/setup-python@v7
+        with:
+          python-version: "3.12"
+          cache: pip
+
+      - name: 의존성 설치
+        run: pip install -r requirements.txt
+
+      - name: pytest (SQLite + PostgreSQL)
+        run: python -m pytest -q -rs

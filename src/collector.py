@@ -12,17 +12,38 @@ from typing import Optional
 
 import requests
 
-from src.config import SERVICE_KEY_ENV, Config, ConfigError, get_service_key, key_variants, load_config
+from src.config import (
+    DATABASE_URL_ENV,
+    SERVICE_KEY_ENV,
+    Config,
+    ConfigError,
+    database_url_secrets,
+    get_service_key,
+    key_variants,
+    load_config,
+)
 from src.models import KST, CallResult, Record
 
 _KEY_PARAM = re.compile(r"(service_?key=)[^&\s'\"<>)]*", re.IGNORECASE)
 
 
-def mask_secret(text: str, key: Optional[str] = None) -> str:
-    """글 속의 인증키를 가립니다. serviceKey= 뒤 값, 넘겨받은 키, 환경변수에 든 키의 모든 모양
-    (원문·Decoding·URL 인코딩)을 지웁니다. 긴 모양부터 지워서 일부만 남는 일이 없게 합니다."""
+_URL_PASSWORD = re.compile(r"(://[^:/@\s'\"]*:)[^@\s'\"]+(@)")
+_PASSWORD_PARAM = re.compile(r"(password\s*=\s*)('[^']*'|\"[^\"]*\"|[^\s&]+)", re.IGNORECASE)
+
+
+def mask_secret(text: str, key: Optional[str] = None, extra=None) -> str:
+    """글 속의 비밀을 가립니다.
+    - serviceKey= 뒤 값, 넘겨받은 키, 환경변수 AIRKOREA_SERVICE_KEY의 모든 모양(원문·Decoding·URL 인코딩)
+    - 접속 문자열의 비밀번호: 환경변수 DATABASE_URL과 extra로 넘긴 URL의 비밀번호, 글 속 URL의 user:비밀번호@,
+      password=값
+    긴 모양부터 지워서 일부만 남는 일이 없게 합니다."""
     text = _KEY_PARAM.sub(r"\1***", str(text))
+    text = _URL_PASSWORD.sub(r"\1***\2", text)
+    text = _PASSWORD_PARAM.sub(r"\1***", text)
     variants = key_variants(key) | key_variants(os.environ.get(SERVICE_KEY_ENV))
+    variants |= database_url_secrets(os.environ.get(DATABASE_URL_ENV))
+    for url in extra or ():
+        variants |= database_url_secrets(url)
     for variant in sorted(variants, key=len, reverse=True):
         if len(variant) >= 4:  # 너무 짧은 값은 평범한 글자까지 지울 수 있어 건너뜀
             text = text.replace(variant, "***")
@@ -113,12 +134,24 @@ def _extract_items(body) -> list[dict]:
     return [i for i in items if isinstance(i, dict)]
 
 
+RUNNER_ENV = "ZOO_RUNNER"
+RUNNER_MAX = 120
+
+
+def current_runner() -> str:
+    """호출하는 실행기 이름. 환경변수 ZOO_RUNNER(워크플로가 넣음, 예: "Microsoft AS8075 20.161.x.x"), 없으면 "local".
+    줄바꿈·연속 공백은 한 칸으로, 길이는 RUNNER_MAX까지."""
+    text = " ".join(os.environ.get(RUNNER_ENV, "").split())
+    return mask_secret(text)[:RUNNER_MAX] if text else "local"
+
+
 def fetch_station(cfg: Config, station: str, http=requests, now: Optional[datetime] = None) -> CallResult:
     """측정소 하나의 실시간 측정정보를 한 번 부릅니다. 실패해도 예외 없이 CallResult.error에 이유를 적습니다."""
     called_at = now or datetime.now(KST)
+    runner = current_runner()
 
     def fail(status, elapsed, msg, key=None) -> CallResult:
-        return CallResult(station, called_at, status, elapsed, mask_secret(msg, key), [])
+        return CallResult(station, called_at, status, elapsed, mask_secret(msg, key), [], runner=runner)
 
     try:
         key = get_service_key()
@@ -162,7 +195,7 @@ def fetch_station(cfg: Config, station: str, http=requests, now: Optional[dateti
     if code != "00":
         return fail(status, elapsed, f"{code} {header.get('resultMsg', '')}".strip(), key)
 
-    return CallResult(station, called_at, status, elapsed, None, _extract_items(body))
+    return CallResult(station, called_at, status, elapsed, None, _extract_items(body), runner=runner)
 
 
 def main(argv: Optional[list[str]] = None) -> int:

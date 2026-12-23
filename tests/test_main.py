@@ -164,3 +164,87 @@ def test_new_day_hook_runs_once_when_date_changes(cfg):
     runner.run_cycle(late + timedelta(minutes=10))  # 다음 날 00:05
     runner.run_cycle(late + timedelta(minutes=20))
     assert seen == [late + timedelta(minutes=10)]
+
+
+# ---- --once로 매번 새로 시작해도 시상은 날짜가 바뀐 뒤 한 번만 (GitHub Actions) ----
+def once(cfg, store, now, seen):
+    """python -m src.main --once 한 번 = Runner를 새로 만들어 한 바퀴."""
+    Runner(cfg, store, fetch=FakeFetch(), rng=random.Random(0),
+           on_new_day=lambda st, at: seen.append(at)).run_cycle(now)
+
+
+def test_award_once_across_separate_once_runs(cfg, any_store):
+    from src.main import AWARDED_KEY, LAST_DAY_KEY
+
+    seen = []
+    late = datetime(2026, 12, 22, 23, 50, tzinfo=KST)
+    for k in range(6):  # 23:50, 00:00, 00:10, 00:20, 00:30, 00:40 (각각 새 Runner)
+        once(cfg, any_store, late + timedelta(minutes=10 * k), seen)
+    assert seen == [late + timedelta(minutes=10)]  # 날짜가 바뀐 뒤 첫 실행에서 한 번만
+    assert any_store.get_meta(LAST_DAY_KEY) == "2026-12-23"
+    assert any_store.get_meta(AWARDED_KEY) == "2026-12-22"
+    once(cfg, any_store, late + timedelta(days=1, minutes=10), seen)  # 다음 날 자정 뒤
+    assert len(seen) == 2 and any_store.get_meta(AWARDED_KEY) == "2026-12-23"
+
+
+def test_first_ever_run_does_not_award(cfg, any_store):
+    seen = []
+    once(cfg, any_store, datetime(2026, 12, 23, 0, 5, tzinfo=KST), seen)
+    assert seen == []
+
+
+def test_skipped_days_award_only_yesterday_once(cfg, any_store):
+    seen = []
+    once(cfg, any_store, datetime(2026, 12, 20, 12, 0, tzinfo=KST), seen)
+    once(cfg, any_store, datetime(2026, 12, 23, 9, 0, tzinfo=KST), seen)  # 며칠 멈췄다가 다시
+    once(cfg, any_store, datetime(2026, 12, 23, 9, 10, tzinfo=KST), seen)
+    assert len(seen) == 1
+
+
+def test_failed_award_is_retried_next_run(cfg, any_store):
+    calls = []
+
+    def flaky(st, at):
+        calls.append(at)
+        if len(calls) == 1:
+            raise RuntimeError("시상 실패")
+
+    def run(now):
+        Runner(cfg, any_store, fetch=FakeFetch(), rng=random.Random(0), on_new_day=flaky).run_cycle(now)
+
+    late = datetime(2026, 12, 22, 23, 50, tzinfo=KST)
+    run(late)
+    run(late + timedelta(minutes=10))  # 실패
+    run(late + timedelta(minutes=20))  # 다시 시도해서 성공
+    run(late + timedelta(minutes=30))  # 더는 안 함
+    assert len(calls) == 2
+
+
+def test_clock_going_back_does_not_award(cfg, any_store):
+    seen = []
+    once(cfg, any_store, datetime(2026, 12, 23, 0, 10, tzinfo=KST), seen)
+    once(cfg, any_store, datetime(2026, 12, 22, 23, 59, tzinfo=KST), seen)  # 시계가 뒤로 (다른 실행기)
+    once(cfg, any_store, datetime(2026, 12, 23, 0, 20, tzinfo=KST), seen)
+    assert seen == []
+
+
+def test_change_line_cooldown_survives_separate_once_runs(cfg, any_store):
+    """변화 대사의 쉬는 시간(3시간)이 --once 반복 실행에서도 지켜지는지 (GitHub Actions)."""
+    def rising(now):  # 매시 새 자료, 3시간 전보다 늘 10 높음
+        return CallResult("강남구", now, 200, 300.0, None,
+                          items("강남구", now.replace(minute=0), pm25=lambda i: 20 if i == 0 else 10))
+
+    posted = []
+    for hours in range(5):  # T0, +1h, +2h, +3h, +4h (각각 새 Runner)
+        fetch = FakeFetch()
+        fetch.override["강남구"] = rising
+        msgs = Runner(cfg, any_store, fetch=fetch, rng=random.Random(0)).run_cycle(T0 + timedelta(hours=hours))
+        posted += [hours for m in msgs if m.kind == "change" and m.station == "강남구"]
+    assert posted == [0, 3]  # 처음 한 번, 3시간 지나서 한 번
+
+
+def test_broken_change_posts_meta_is_ignored(cfg):
+    store = Store(":memory:")
+    store.set_meta("last_change_posts", "{not json")
+    runner = Runner(cfg, store, fetch=FakeFetch(), rng=random.Random(0))
+    assert all(v == {} for v in runner.last_change_posts.values())

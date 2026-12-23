@@ -49,3 +49,5 @@
 - [x] 위젯 동물 그림: 몸통 전체 픽셀 그림(16×18) + 상태별 움직임, 그림 데이터는 `src/sprites.py`에 따로 (출처: 사용자 요청 2026-12-22, 픽셀 그림 방식으로 결정, 완료 조건: `tests/test_sprites.py`, `tests/test_widget.py` 통과)
 - [x] Streamlit 화면도 같은 스프라이트로 그리기: 카드 3장은 움직이는 그림, 단톡방은 작은 그림 1장, `src/pixel_web.py` (출처: 사용자 요청 2026-12-22, 완료 조건: `tests/test_pixel_web.py` 통과, 화면은 PC에서 확인)
 - [x] GitHub Actions API 접속 시험 워크플로(수동 실행만, 호출 3건) + 키 가리기 보강(모든 모양, 로그 traceback) (출처: 사용자 요청 2026-12-22, 구조 전환 검토의 첫 시험, 완료 조건: `tests/test_actions_api_check.py` 통과, 실제 실행은 머지 뒤 사용자가)
+- [x] 수집을 GitHub Actions + Supabase(PostgreSQL)로 옮길 준비: 저장소 두 DB 지원·RLS, 시상·변화 대사 기록을 DB에, calls.runner, collect.yml(수동만), tests.yml (출처: 사용자 요청 2026-12-23, 완료 조건: SQLite·PostgreSQL 시험 통과, 실제 Supabase 연결과 schedule 켜기는 사용자가)
+- [ ] 바탕화면 위젯·incident-report도 Supabase에서 읽기 (출처: 2026-12-23 작업 중 발견, 지금은 로컬 SQLite만 읽음)

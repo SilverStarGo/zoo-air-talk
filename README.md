@@ -76,7 +76,7 @@ python -m src.main
 - **결과:** 측정소마다 HTTP 상태, 결과 건수, 응답 시간, 실패 시 오류 종류가 한 줄씩 나오고, 실행기의 나라·지역과 IP 대역(앞 두 자리)이 한 줄 나옵니다. 맨 앞에는 "키 모양: 길이 88, % 없음, 따옴표 없음, 공백 없음 → Decoding 키 모양"처럼 Secret 값의 모양만 한 줄 나옵니다(키 내용은 한 글자도 나오지 않음). HTTP 403이 나면 이 줄로 따옴표·공백·일부만 복사 같은 등록 실수인지 먼저 가립니다. 수집 결과는 저장하지 않습니다(DB·artifact 없음).
 - **키 가리기:** GitHub는 Secret 원문만 로그에서 가립니다. 그래서 워크플로가 맨 먼저 원문, Decoding 값, URL 인코딩 모양을 모두 `::add-mask::`로 등록합니다. 프로그램도 오류 문구, DB, 로그(예외 추적 포함)에서 이 모든 모양을 `***`로 바꿉니다.
 
-**GitHub Actions 수집 + Supabase 저장** (`.github/workflows/collect.yml`, 15분마다 자동 실행 + 수동 실행)
+**GitHub Actions 수집 + Supabase 저장** (`.github/workflows/collect.yml`, Supabase pg_cron이 15분마다 실행 + 수동 실행)
 
 수집을 내 PC 대신 GitHub Actions가 하고, 기록은 Supabase(PostgreSQL)에 쌓는 방식입니다. 환경변수 `DATABASE_URL`이 `postgresql://`로 시작하면 프로그램이 PostgreSQL을 쓰고, 없으면 지금처럼 `data/zoo.db`(SQLite)를 씁니다. 발표용 데이터(`data/demo.db`)는 늘 내 PC의 SQLite입니다.
 
@@ -87,7 +87,88 @@ python -m src.main
 3. GitHub 저장소 Settings → Secrets and variables → Actions → New repository secret에서 이름을 `SUPABASE_DB_URL`로, 값을 2의 주소로 등록합니다. `AIRKOREA_SERVICE_KEY`도 등록되어 있어야 합니다.
 4. Actions 탭 → "수집" → Run workflow로 한 번 돌려 봅니다(호출 3건). 표는 처음 실행할 때 프로그램이 만듭니다.
 5. Supabase의 Table Editor에서 `calls`, `records`, `messages`에 줄이 생겼는지 확인합니다. `calls.runner`에 실행기 회사·대역(예: `Microsoft AS8075 20.161.x.x US-Virginia`)이 남습니다.
-6. `collect.yml`에는 15분마다 도는 `schedule`이 켜져 있습니다. 같은 키로 PC 수집을 함께 돌리면 하루 한도 500건을 넘으니 PC 수집은 멈춥니다. 자동 수집을 멈추려면 `schedule` 두 줄을 지웁니다.
+6. 15분마다 자동으로 돌리려면 아래 "pg_cron으로 15분마다 실행"을 따라 Supabase에 알람을 등록합니다. 같은 키로 PC 수집을 함께 돌리면 하루 한도 500건을 넘으니 PC 수집은 멈춥니다.
+
+**pg_cron으로 15분마다 실행**
+
+GitHub의 `schedule`은 정해진 시각을 보장하지 않습니다. 사용량이 많으면 늦어지고, 일부는 버려질 수 있습니다([문서](https://docs.github.com/en/actions/reference/workflows-and-actions/events-that-trigger-workflows#schedule)). 이 저장소에서도 schedule 실행이 한 번도 생기지 않았습니다. 그래서 `collect.yml`의 실행 조건은 `workflow_dispatch` 하나만 두고, Supabase가 15분마다 GitHub API로 실행을 요청합니다. 수집은 그대로 GitHub Actions가 합니다.
+
+```
+pg_cron(7·22·37·52분 알람) → pg_net(HTTP 요청) → GitHub API(workflow_dispatch) → collect.yml → 에어코리아 → Supabase
+```
+
+- [pg_cron](https://supabase.com/docs/guides/cron): DB 안의 알람 시계입니다. 정해진 시각에 SQL을 실행합니다.
+- [pg_net](https://supabase.com/docs/guides/database/extensions/pg_net): DB에서 HTTP 요청을 보냅니다. 요청은 나중에 따로 보내지고(비동기), 응답은 `net._http_response`에 6시간 동안 남습니다.
+- [Vault](https://supabase.com/docs/guides/database/vault): DB 안의 암호화된 금고입니다. 토큰을 SQL에 그대로 쓰지 않고 이름으로 꺼냅니다.
+- [Fine-grained token](https://docs.github.com/en/authentication/keeping-your-account-and-data-secure/managing-your-personal-access-tokens): 저장소와 권한을 좁게 고른 GitHub 출입증입니다. [workflow_dispatch API](https://docs.github.com/en/rest/actions/workflows#create-a-workflow-dispatch-event)는 Actions 쓰기 권한이 필요합니다.
+
+준비:
+1. GitHub → Settings → Developer settings → Fine-grained tokens에서 토큰을 만듭니다. 저장소는 `zoo-air-talk`만 고르고, 권한은 Actions의 Read and write만 줍니다. 만료일을 정하고 달력에 적어 둡니다. **토큰은 채팅, 이슈, 커밋, 파일 어디에도 적지 않습니다.**
+2. Supabase → Database → Extensions에서 `pg_cron`과 `pg_net`을 켭니다.
+3. SQL Editor에서 토큰을 Vault에 넣습니다. 실행한 뒤 이 쿼리는 SQL Editor에서 지웁니다(토큰이 쿼리 기록에 남지 않게).
+
+```sql
+select vault.create_secret('여기에_토큰', 'github_actions_token');
+```
+
+등록 (UTC와 한국 시간의 차이는 정확히 9시간이라 분은 같습니다):
+
+```sql
+select cron.schedule(
+  'collect-every-15min',
+  '7,22,37,52 * * * *',
+  $$
+  select net.http_post(
+    url := 'https://api.github.com/repos/SilverStarGo/zoo-air-talk/actions/workflows/collect.yml/dispatches',
+    headers := jsonb_build_object(
+      'Authorization', 'Bearer ' || (select decrypted_secret from vault.decrypted_secrets where name = 'github_actions_token'),
+      'Accept', 'application/vnd.github+json',
+      'Content-Type', 'application/json',
+      'User-Agent', 'zoo-air-talk-cron'
+    ),
+    body := '{"ref":"main"}'::jsonb,
+    timeout_milliseconds := 10000
+  );
+  $$
+);
+```
+
+- `headers`를 직접 주면 pg_net의 기본 `Content-Type`이 사라지므로 직접 넣습니다. GitHub API는 `User-Agent`가 없으면 거절합니다.
+- `timeout_milliseconds`의 기본값은 2초입니다. 2초를 넘기면 GitHub가 받았는지 알 수 없으므로 10초로 늘립니다.
+
+확인 (다음 7·22·37·52분이 지난 뒤):
+
+```sql
+-- 알람이 울렸는지 (succeeded는 요청을 줄 세웠다는 뜻이고, GitHub가 받았다는 뜻은 아닙니다)
+select status, return_message, start_time from cron.job_run_details order by start_time desc limit 5;
+
+-- GitHub가 받았는지 (응답은 6시간만 남습니다)
+select status_code, content, timed_out, error_msg, created from net._http_response order by created desc limit 5;
+```
+
+- 2xx는 성공입니다(문서는 200, 예전에는 204). 401은 토큰 오류나 만료입니다. 403·404는 토큰에서 고른 저장소와 Actions 권한을 확인합니다.
+- Actions 탭에 "수집" 실행이 생기고, Supabase의 `calls` 표에 새 줄이 쌓이면 끝입니다. 1시간 동안 4번 연속 도는지 봅니다.
+
+중지:
+
+```sql
+select cron.unschedule('collect-every-15min');
+```
+
+토큰 교체 (만료 전, 또는 토큰이 새어 나갔을 때):
+1. GitHub에서 같은 조건(저장소 `zoo-air-talk`만, Actions의 Read and write만)으로 새 토큰을 만듭니다.
+2. SQL Editor에서 Vault 값을 바꾸고, 실행한 뒤 이 쿼리를 지웁니다. 알람은 실행할 때마다 Vault에서 토큰을 새로 읽으므로 다시 등록하지 않아도 됩니다.
+
+```sql
+select vault.update_secret(
+  (select id from vault.secrets where name = 'github_actions_token'),
+  '여기에_토큰'
+);
+```
+
+3. 다음 실행에서 `net._http_response`가 2xx인지 확인한 뒤, GitHub에서 예전 토큰을 삭제(Delete)합니다.
+
+알아 둘 점: pg_net은 요청을 보내기 전까지 복호화한 토큰을 `net.http_request_queue`에 잠깐 적어 둡니다. 그동안 DB에 로그인할 수 있는 역할은 읽을 수 있으므로, 토큰 권한을 최소로 둡니다([문서](https://supabase.com/docs/guides/functions/schedule-functions)).
 
 알아 둘 것:
 - **비밀번호와 접속 문자열은 채팅, 이슈, 커밋, 파일 어디에도 적지 않습니다.** GitHub Secret과 내 PC의 환경변수에만 넣습니다. 프로그램은 로그·오류·DB에 남는 글에서 비밀번호와 인증키를 `***`로 가리고, 워크플로는 둘 다 `::add-mask::`로 등록합니다.

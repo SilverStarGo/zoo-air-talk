@@ -43,10 +43,9 @@ def collect_steps():
     return load("collect.yml")["jobs"]["collect"]["steps"]
 
 
-def test_collect_schedule_and_safe():
+def test_collect_trigger_and_safe():
     wf = load("collect.yml")
-    assert list(wf[True]) == ["schedule", "workflow_dispatch"]  # push·pull_request로는 돌지 않음
-    assert wf[True]["schedule"] == [{"cron": "7,22,37,52 * * * *"}]  # 15분 간격 (하루 288건), 정각 피함
+    assert list(wf[True]) == ["workflow_dispatch"]  # pg_cron이 API로 부름. schedule·push·pull_request로는 돌지 않음
     assert wf["permissions"] == {"contents": "read"}
     assert wf["concurrency"] == {"group": "collect", "cancel-in-progress": False}
     env = wf["jobs"]["collect"]["env"]

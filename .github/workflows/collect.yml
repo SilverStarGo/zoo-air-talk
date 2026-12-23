@@ -1,6 +1,7 @@
 # 수집: 에어코리아 API를 한 바퀴 불러 Supabase(PostgreSQL)에 저장합니다.
-# 15분마다 자동으로 돌고(schedule), 수동 실행(workflow_dispatch)도 됩니다.
-# GitHub cron은 UTC 기준이고, 몇 분씩 늦게 도는 일이 흔합니다. 멈추려면 schedule 두 줄을 지우세요.
+# 실행 조건은 workflow_dispatch 하나입니다. 15분마다(7·22·37·52분) Supabase의 pg_cron이 pg_net으로
+# GitHub API(workflow_dispatch)를 불러 이 워크플로를 실행하고, Run workflow 버튼으로 수동 실행도 됩니다.
+# GitHub schedule은 시각을 보장하지 않아(늦거나 빠짐) 쓰지 않습니다. 등록·확인·중지 SQL은 README에 있습니다.
 #
 # 호출 수: 한 번에 측정소 3곳 = 3건, 15분마다면 하루 288건 (한도 500건). 타임아웃·연결 오류만 1번 더 부르므로
 # 실제로는 288건 + 실패한 호출 수. 모든 호출이 실패하는 최악의 날에는 576건으로 한도를 넘을 수 있습니다.
@@ -8,8 +9,6 @@
 name: 수집
 
 on:
-  schedule:
-    - cron: "7,22,37,52 * * * *"   # 15분 간격, 정각 혼잡을 피해 7·22·37·52분
   workflow_dispatch:
 
 permissions:

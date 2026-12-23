@@ -9,7 +9,7 @@ name: 수집
 
 on:
   schedule:
-    - cron: "*/15 * * * *"
+    - cron: "7,22,37,52 * * * *"   # 15분 간격, 정각 혼잡을 피해 7·22·37·52분
   workflow_dispatch:
 
 permissions:

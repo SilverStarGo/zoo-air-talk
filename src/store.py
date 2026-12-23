@@ -212,6 +212,31 @@ class Store:
         return store
 
     @classmethod
+    def postgres_readonly(cls, url: str, schema_name: Optional[str] = None, connect_timeout: int = 10) -> "Store":
+        """PostgreSQL을 읽기만 하려고 붙습니다(Vercel 화면용). 표를 만들거나 RLS를 바꾸지 않고(init_schema 안 함),
+        모든 트랜잭션을 READ ONLY로 엽니다. 읽기 권한만 있는 계정(zoo_reader)으로 붙어도 오류가 나지 않습니다.
+        접속 오류 메시지의 비밀번호는 가려서 StoreConnectionError로 냅니다."""
+        import psycopg
+
+        from src.collector import mask_secret
+
+        try:
+            raw = psycopg.connect(url, autocommit=False, connect_timeout=connect_timeout, prepare_threshold=None,
+                                  row_factory=_row_factory)
+            raw.read_only = True
+        except Exception as exc:  # noqa: BLE001  비밀번호가 든 메시지를 그대로 올리지 않음
+            msg = mask_secret(f"{type(exc).__name__}: {exc}", extra=[url])
+            raise StoreConnectionError(f"PostgreSQL에 연결하지 못했습니다: {msg}") from None
+        store = cls.__new__(cls)
+        store.dialect = "postgres"
+        store.conn = _PgConn(raw)
+        if schema_name:  # 시험용: 이미 있는 스키마를 읽기만
+            if not schema_name.replace("_", "").isalnum():
+                raise ValueError("schema_name은 영문·숫자·밑줄만 씁니다")
+            store.conn.execute(f'SET search_path TO "{schema_name}"')
+        return store
+
+    @classmethod
     def open_readonly(cls, db_path: str | Path, timeout: float = 2.0) -> "Store":
         """DB를 읽기 전용(sqlite mode=ro)으로 엽니다. 파일을 만들거나 표를 만들지 않습니다.
 

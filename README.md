@@ -25,8 +25,10 @@
 Python 3.11 이상에서 실행합니다.
 
 ```bash
-pip install -r requirements.txt
+pip install -r requirements-dev.txt
 ```
+
+`requirements.txt`에는 수집과 Vercel 서버 함수에 필요한 것(requests, PyYAML, psycopg)만 있고, `requirements-dev.txt`에 내 PC용 Streamlit 화면·엑셀 보고서·시험 도구가 더해져 있습니다. GitHub Actions 수집과 Vercel은 `requirements.txt`만 설치합니다.
 
 **실제 수집** (에어코리아 인증키 필요, 키는 환경변수로만 받습니다. 설정 파일에 키를 쓰면 실행을 막습니다.)
 
@@ -188,6 +190,45 @@ streamlit run src/app.py
 
 위쪽 동물 카드 3장은 바탕화면 위젯과 같은 픽셀 그림(`src/sprites.py`)으로 그리고, 상태마다 같은 움직임으로 움직입니다. 움직임은 CSS로만 돌고(JavaScript 없음), 컴퓨터에서 '움직임 줄이기'를 켜 두면 멈춘 그림으로 보입니다. 측정값, 측정 시각, 상태 메시지, 출처는 그림과 따로 그대로 보여 줍니다. 단톡방에서 동물이 말한 줄에는 이모지 대신 그 동물의 작은 픽셀 그림이 붙고, 알림과 상 발표는 그대로입니다. 발표용 데이터 화면도 같은 그림을 씁니다.
 
+**Vercel 화면 + PWA** (휴대폰 홈 화면에 설치할 수 있는 웹 화면, Supabase를 읽기만 함)
+
+```
+휴대폰·PC 브라우저 → public/ (HTML 한 장 + PWA) → /api/state (Vercel 서버 함수, 서울 icn1) → Supabase (읽기 전용 계정)
+```
+
+- `api/state.py`: Vercel 서버 함수입니다. 동물 카드와 단톡방 JSON을 돌려주며, 내용은 `src/web_api.py`가 Streamlit 화면과 같은 계산 함수(`animal_cards`, `chat_rows`)로 만듭니다. Vercel이 60초 동안 같은 답을 돌려주므로 DB를 자주 부르지 않습니다.
+- `public/`: 화면(`index.html`, `app.js`, `style.css`)과 PWA 설정(`manifest.webmanifest`, `sw.js`, 아이콘)입니다. 화면은 1분마다 새로 읽습니다. 서비스 워커는 화면 파일만 저장해 두고 데이터(`/api/`)는 저장하지 않습니다.
+- `vercel.json`: 함수 지역을 서울(`icn1`)로 둡니다. DB가 서울에 있어서 기본 지역(미국)보다 빠릅니다.
+- DB 연결은 `Store.postgres_readonly`로 엽니다. 표를 만들지 않고 모든 트랜잭션을 읽기 전용으로 엽니다.
+
+내 PC에서 미리 보기 (Vercel과 같은 코드, DB는 `data/zoo.db` 또는 `DATABASE_URL`):
+
+```bash
+python -m src.web_preview
+```
+
+`http://127.0.0.1:8000`을 엽니다.
+
+배포 준비:
+1. Supabase SQL Editor에서 **읽기 전용 계정** `zoo_reader`를 만듭니다. 비밀번호는 영문과 숫자로만 직접 정해 `여기에_비밀번호` 자리에 넣고, 실행한 뒤 쿼리를 지웁니다. 화면에 필요한 세 표(`records`, `states`, `messages`)만 읽을 수 있고, `calls`·`findings`·`meta`는 읽지 못합니다. 모든 표에 RLS가 켜져 있으므로 이 계정에만 읽기 정책을 붙입니다. anon 키는 계속 막혀 있습니다.
+
+```sql
+create role zoo_reader with login password '여기에_비밀번호';
+grant usage on schema public to zoo_reader;
+grant select on public.records, public.states, public.messages to zoo_reader;
+create policy zoo_reader_read on public.records for select to zoo_reader using (true);
+create policy zoo_reader_read on public.states for select to zoo_reader using (true);
+create policy zoo_reader_read on public.messages for select to zoo_reader using (true);
+```
+
+2. Supabase 위쪽 **Connect**에서 **Transaction pooler**(포트 `6543`) 주소를 복사합니다. 사용자 이름 `postgres.<프로젝트ref>`를 `zoo_reader.<프로젝트ref>`로 바꾸고, `[YOUR-PASSWORD]` 자리에 1의 비밀번호를 넣습니다. 서버 함수는 요청마다 잠깐 붙었다 끊으므로 Transaction pooler가 맞습니다.
+3. Vercel → **Add New → Project** → `zoo-air-talk`를 Import합니다. Framework Preset은 **Other**, Root Directory는 `./` 그대로 둡니다.
+4. **Environment Variables**에 이름 `SUPABASE_READ_URL`, 값 2의 주소를 넣고 **Deploy**를 누릅니다.
+5. 배포 주소 뒤에 `/api/state`를 붙여 열어 JSON이 나오는지 보고, 주소를 휴대폰으로 열어 **홈 화면에 추가**합니다.
+
+- 주소와 비밀번호는 채팅, 이슈, 커밋, 파일 어디에도 적지 않습니다. Vercel 환경변수에만 넣습니다. 접속 오류 메시지의 비밀번호는 가려지고, 화면에는 "데이터를 불러오지 못했어요"만 보입니다.
+- `main`에 병합할 때마다 Vercel이 새로 배포합니다. 읽기 계정을 없애려면 세 표의 정책을 지우고(`drop policy zoo_reader_read on public.records;`를 `states`, `messages`에도), 권한을 거둔 뒤(`revoke select on public.records, public.states, public.messages from zoo_reader;`, `revoke usage on schema public from zoo_reader;`) `drop role zoo_reader;`를 실행합니다.
+
 **발표용 데이터** (실제 기록과 다른 `data/demo.db`에만 씁니다. API를 부르지 않습니다.)
 
 ```bash
@@ -260,7 +301,7 @@ python -m src.report --date 2026-12-21
 python -m pytest -q
 ```
 
-결과는 `636 passed, 32 skipped`입니다(skipped는 `TEST_DATABASE_URL`이 없을 때 건너뛰는 PostgreSQL 시험이고, 넣으면 `668 passed`). 실제 API는 부르지 않고, `samples/`의 가짜 응답과 테스트 안에서 만든 데이터로 시험합니다.
+내 PC 결과는 `647 passed, 35 skipped`입니다(skipped는 `TEST_DATABASE_URL`이 없거나 psycopg가 없을 때 건너뛰는 PostgreSQL 시험이고, pull request의 "시험" 워크플로에서는 PostgreSQL 컨테이너로 함께 돕니다). 실제 API는 부르지 않고, `samples/`의 가짜 응답과 테스트 안에서 만든 데이터로 시험합니다.
 
 | 기획서 7-1 시험 | 파일 | 결과 |
 |---|---|---|
@@ -275,6 +316,7 @@ python -m pytest -q
 | 보고서 검증 | `test_report.py` | 기록의 건수·평균이 엑셀 칸 값과 같음 |
 | 픽셀 그림·움직임 | `test_sprites.py`, `test_pixel_web.py` | 위젯과 웹 화면이 같은 그림·움직임. 잠들면 눈 감음, 마스크는 공기 나쁨일 때만 |
 | 바탕화면 위젯 | `test_widget.py` | DB 없음·잠김일 때 안내 표시, DB를 읽기만 함 |
+| Vercel 화면·PWA | `test_web_api.py` | Streamlit과 같은 카드·단톡방 값, 읽기 전용 연결에서 쓰기는 막힘, 오류 때 503과 비밀값 없는 안내, 서비스 워커는 데이터를 저장하지 않음 |
 | 플러그인 훅·장애 집계 | `test_plugin_hooks.py`, `test_plugin_incidents.py` | `.env`·`*.db`·인증키·실패한 테스트가 있으면 커밋을 막음 |
 
 > 위 수치는 가짜 데이터로 얻은 결과입니다. 실제 API에서 결측·갱신 정지가 얼마나 일어나는지는 실제 수집 기록이 쌓이면 이 자리에 적겠습니다.

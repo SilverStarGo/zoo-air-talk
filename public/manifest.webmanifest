@@ -1,0 +1,15 @@
+{
+  "name": "측정소 단톡방",
+  "short_name": "단톡방",
+  "description": "에어코리아 측정소 3곳의 상태를 동물 단톡방으로 보여 줍니다.",
+  "lang": "ko",
+  "start_url": "/",
+  "scope": "/",
+  "display": "standalone",
+  "background_color": "#b2c7d9",
+  "theme_color": "#9bbbd4",
+  "icons": [
+    { "src": "/icons/icon-192.png", "sizes": "192x192", "type": "image/png", "purpose": "any" },
+    { "src": "/icons/icon-512.png", "sizes": "512x512", "type": "image/png", "purpose": "any" }
+  ]
+}

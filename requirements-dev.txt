@@ -1,0 +1,6 @@
+# 내 PC와 시험용: 실행에 필요한 것(requirements.txt) + Streamlit 화면, 엑셀 보고서, 시험 도구
+# GitHub Actions 수집과 Vercel 서버 함수는 requirements.txt만 설치합니다.
+-r requirements.txt
+openpyxl>=3.1
+streamlit>=1.40
+pytest>=8.0

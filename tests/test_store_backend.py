@@ -118,3 +118,35 @@ def test_connection_error_is_masked(monkeypatch):
         Store.postgres(URL)
     assert not leaks(str(e.value)) and "pooler.supabase.com" in str(e.value)
     assert e.value.__cause__ is None and e.value.__suppress_context__
+
+
+# ---- PostgreSQL에서만 (TEST_DATABASE_URL이 있을 때) ----
+def test_postgres_every_table_has_rls(pg_store_factory):
+    s = pg_store_factory()
+    rows = s.conn.execute(
+        "SELECT c.relname, c.relrowsecurity FROM pg_class c JOIN pg_namespace n ON n.oid = c.relnamespace "
+        "WHERE n.nspname = current_schema() AND c.relkind = 'r'").fetchall()
+    got = {r[0]: r[1] for r in rows}
+    assert set(got) == set(store_mod.TABLES) and all(got.values())
+    policies = s.conn.execute("SELECT count(*) FROM pg_policies WHERE schemaname = current_schema()").fetchone()[0]
+    assert policies == 0  # 정책은 만들지 않음
+
+
+def test_postgres_failed_statement_does_not_block_next(pg_store_factory):
+    s = pg_store_factory()
+    with pytest.raises(Exception):
+        s.conn.execute("SELECT * FROM no_such_table")
+    s.set_meta("k", "v")  # 실패한 트랜잭션에 묶이지 않음
+    assert s.get_meta("k") == "v"
+
+
+def test_postgres_time_order_ignores_server_locale(pg_store_factory):
+    from datetime import datetime, timedelta
+
+    from src.models import KST, Record
+    s = pg_store_factory()
+    t = datetime(2026, 12, 22, 9, 0, tzinfo=KST)
+    for dt in (t + timedelta(microseconds=500000), t, t + timedelta(hours=1)):
+        s.upsert_records([Record("종로구", dt, 1.0, 1.0, 1)])
+    got = [r.data_time for r in s.records("종로구", t - timedelta(hours=1))]
+    assert got == sorted(got) and len(got) == 3

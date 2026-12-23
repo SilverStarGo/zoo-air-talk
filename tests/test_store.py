@@ -14,15 +14,42 @@ def h(n):
 
 
 @pytest.fixture
-def store():
-    return Store(":memory:")
+def store(any_store):
+    """SQLite와, TEST_DATABASE_URL이 있으면 PostgreSQL로도 같은 시험을 돌립니다."""
+    return any_store
+
+
+def table_names(store):
+    if store.dialect == "postgres":
+        sql = "SELECT tablename FROM pg_tables WHERE schemaname = current_schema()"
+    else:
+        sql = "SELECT name FROM sqlite_master WHERE type='table'"
+    return {r[0] for r in store.conn.execute(sql)}
 
 
 def test_init_schema_twice(store):
     store.init_schema()
     store.init_schema()
-    names = {r[0] for r in store.conn.execute("SELECT name FROM sqlite_master WHERE type='table'")}
-    assert {"calls", "records", "findings", "states", "messages"} <= names
+    assert {"calls", "records", "findings", "states", "messages", "meta"} <= table_names(store)
+
+
+def test_meta_get_set(store):
+    assert store.get_meta("last_day") is None
+    store.set_meta("last_day", "2026-12-22")
+    store.set_meta("last_day", "2026-12-23")
+    assert store.get_meta("last_day") == "2026-12-23"
+
+
+def test_text_with_percent_and_question_mark(store):
+    mid = store.add_message(Message(None, h(0), None, "미세먼지 100%? 정말?", "system"))
+    assert store.messages(h(0))[0].text == "미세먼지 100%? 정말?" and store.messages(h(0))[0].id == mid
+
+
+def test_floats_are_kept_exactly(store):
+    store.add_call(CallResult("종로구", h(0), 200, 123.456789, None, []))
+    store.upsert_records([Record("종로구", h(0), 12.3456789, 0.1, 1)])
+    assert store.calls("종로구", h(0))[0].elapsed_ms == 123.456789
+    assert store.records("종로구", h(0))[0].pm10 == 12.3456789
 
 
 def test_add_call_and_query(store):

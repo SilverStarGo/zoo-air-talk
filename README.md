@@ -76,7 +76,7 @@ python -m src.main
 - **결과:** 측정소마다 HTTP 상태, 결과 건수, 응답 시간, 실패 시 오류 종류가 한 줄씩 나오고, 실행기의 나라·지역과 IP 대역(앞 두 자리)이 한 줄 나옵니다. 맨 앞에는 "키 모양: 길이 88, % 없음, 따옴표 없음, 공백 없음 → Decoding 키 모양"처럼 Secret 값의 모양만 한 줄 나옵니다(키 내용은 한 글자도 나오지 않음). HTTP 403이 나면 이 줄로 따옴표·공백·일부만 복사 같은 등록 실수인지 먼저 가립니다. 수집 결과는 저장하지 않습니다(DB·artifact 없음).
 - **키 가리기:** GitHub는 Secret 원문만 로그에서 가립니다. 그래서 워크플로가 맨 먼저 원문, Decoding 값, URL 인코딩 모양을 모두 `::add-mask::`로 등록합니다. 프로그램도 오류 문구, DB, 로그(예외 추적 포함)에서 이 모든 모양을 `***`로 바꿉니다.
 
-**GitHub Actions 수집 + Supabase 저장** (`.github/workflows/collect.yml`, 지금은 수동 실행만)
+**GitHub Actions 수집 + Supabase 저장** (`.github/workflows/collect.yml`, 15분마다 자동 실행 + 수동 실행)
 
 수집을 내 PC 대신 GitHub Actions가 하고, 기록은 Supabase(PostgreSQL)에 쌓는 방식입니다. 환경변수 `DATABASE_URL`이 `postgresql://`로 시작하면 프로그램이 PostgreSQL을 쓰고, 없으면 지금처럼 `data/zoo.db`(SQLite)를 씁니다. 발표용 데이터(`data/demo.db`)는 늘 내 PC의 SQLite입니다.
 
@@ -87,7 +87,7 @@ python -m src.main
 3. GitHub 저장소 Settings → Secrets and variables → Actions → New repository secret에서 이름을 `SUPABASE_DB_URL`로, 값을 2의 주소로 등록합니다. `AIRKOREA_SERVICE_KEY`도 등록되어 있어야 합니다.
 4. Actions 탭 → "수집" → Run workflow로 한 번 돌려 봅니다(호출 3건). 표는 처음 실행할 때 프로그램이 만듭니다.
 5. Supabase의 Table Editor에서 `calls`, `records`, `messages`에 줄이 생겼는지 확인합니다. `calls.runner`에 실행기 회사·대역(예: `Microsoft AS8075 20.161.x.x US-Virginia`)이 남습니다.
-6. 연결을 확인한 뒤 15분마다 돌리려면 `collect.yml` 맨 위 주석대로 `schedule`을 더합니다. 이때 같은 키로 PC 수집을 함께 돌리면 하루 한도 500건을 넘으니 PC 수집은 멈춥니다.
+6. `collect.yml`에는 15분마다 도는 `schedule`이 켜져 있습니다. 같은 키로 PC 수집을 함께 돌리면 하루 한도 500건을 넘으니 PC 수집은 멈춥니다. 자동 수집을 멈추려면 `schedule` 두 줄을 지웁니다.
 
 알아 둘 것:
 - **비밀번호와 접속 문자열은 채팅, 이슈, 커밋, 파일 어디에도 적지 않습니다.** GitHub Secret과 내 PC의 환경변수에만 넣습니다. 프로그램은 로그·오류·DB에 남는 글에서 비밀번호와 인증키를 `***`로 가리고, 워크플로는 둘 다 `::add-mask::`로 등록합니다.

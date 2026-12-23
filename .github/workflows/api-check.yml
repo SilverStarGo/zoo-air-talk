@@ -42,13 +42,45 @@ jobs:
           for v in sorted(out, key=len, reverse=True):
               if v and "\n" not in v and "\r" not in v:  # 여러 줄 값은 add-mask가 받지 못함 (공백 없앤 키는 위에서 등록)
                   print("::add-mask::" + v)
+
+          # 키 모양만 한 줄 (내용은 한 글자도 없음). src/config.py의 describe_key_shape()와 같은 판단입니다.
+          def describe_key_shape(raw):
+              if raw is None or not raw.strip():
+                  return "키 모양: 비어 있음"
+              key = raw.strip()
+              quotes = "'\""
+              if len(key) >= 2 and key[0] in quotes and key[-1] in quotes:
+                  quote_note = "앞뒤 따옴표 있음"
+              elif key[0] in quotes or key[-1] in quotes:
+                  quote_note = "한쪽에만 따옴표 있음"
+              else:
+                  quote_note = "따옴표 없음"
+              inner = []
+              if any(c in key for c in " \t"):
+                  inner.append("안쪽 공백 있음")
+              if any(c in key for c in "\r\n"):
+                  inner.append("안쪽 줄바꿈 있음")
+              parts = [f"길이 {len(key)}", "% 있음" if "%" in key else "% 없음", quote_note]
+              parts += inner or ["공백 없음"]
+              if raw != key:
+                  parts.append("앞뒤 공백·줄바꿈 있음")
+              clean = quote_note == "따옴표 없음" and not inner
+              if clean and "%" not in key and len(key) == 88:
+                  verdict = "Decoding 키 모양"
+              elif clean and "%" in key and 95 <= len(key) <= 110:
+                  verdict = "Encoding 키 모양"
+              else:
+                  verdict = "보통 키 모양(Decoding 88자·% 없음, Encoding 약 100자·% 있음)과 다름"
+              return "키 모양: " + ", ".join(parts) + " → " + verdict
+
+          print(describe_key_shape(raw))
           PY
 
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v7
         with:
           persist-credentials: false
 
-      - uses: actions/setup-python@v5
+      - uses: actions/setup-python@v7
         with:
           python-version: "3.12"
           cache: pip

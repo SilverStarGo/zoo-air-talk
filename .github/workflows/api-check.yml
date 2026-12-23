@@ -43,7 +43,7 @@ jobs:
               if v and "\n" not in v and "\r" not in v:  # 여러 줄 값은 add-mask가 받지 못함 (공백 없앤 키는 위에서 등록)
                   print("::add-mask::" + v)
 
-          # 키 모양만 한 줄 (내용은 한 글자도 없음). src/config.py의 describe_key_shape()와 같은 판단입니다.
+          # 키 모양만 한 줄 (내용은 한 글자도 없음). src/secret_forms.py의 describe_key_shape()와 같은 판단입니다.
           def describe_key_shape(raw):
               if raw is None or not raw.strip():
                   return "키 모양: 비어 있음"

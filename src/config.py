@@ -104,6 +104,40 @@ def key_variants(raw: Optional[str]) -> set[str]:
     return {v for v in out if v}
 
 
+def describe_key_shape(raw: Optional[str]) -> str:
+    """인증키의 '모양'만 한 줄로 설명합니다. 키 내용은 한 글자도 넣지 않습니다 (길이·있음/없음만).
+    HTTP 403을 볼 때 Secret 값이 잘못 들어갔는지(따옴표, 공백, 일부만 복사) 가리는 데 씁니다.
+    보통 Decoding 키는 88자이고 %가 없으며, Encoding 키는 약 100자이고 %가 있습니다.
+    (.github/workflows/api-check.yml의 '인증키 확인과 가리기' 단계에 같은 판단이 있습니다. 바꿀 때 함께 바꾸세요.)"""
+    if raw is None or not raw.strip():
+        return "키 모양: 비어 있음"
+    key = raw.strip()
+    quotes = "'\""
+    if len(key) >= 2 and key[0] in quotes and key[-1] in quotes:
+        quote_note = "앞뒤 따옴표 있음"
+    elif key[0] in quotes or key[-1] in quotes:
+        quote_note = "한쪽에만 따옴표 있음"
+    else:
+        quote_note = "따옴표 없음"
+    inner = []
+    if any(c in key for c in " \t"):
+        inner.append("안쪽 공백 있음")
+    if any(c in key for c in "\r\n"):
+        inner.append("안쪽 줄바꿈 있음")
+    parts = [f"길이 {len(key)}", "% 있음" if "%" in key else "% 없음", quote_note]
+    parts += inner or ["공백 없음"]
+    if raw != key:
+        parts.append("앞뒤 공백·줄바꿈 있음")
+    clean = quote_note == "따옴표 없음" and not inner
+    if clean and "%" not in key and len(key) == 88:
+        verdict = "Decoding 키 모양"
+    elif clean and "%" in key and 95 <= len(key) <= 110:
+        verdict = "Encoding 키 모양"
+    else:
+        verdict = "보통 키 모양(Decoding 88자·% 없음, Encoding 약 100자·% 있음)과 다름"
+    return "키 모양: " + ", ".join(parts) + " → " + verdict
+
+
 def get_service_key() -> str:
     """환경변수에서 인증키를 읽습니다. 없으면 알기 쉬운 오류를 냅니다.
 

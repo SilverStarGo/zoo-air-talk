@@ -99,8 +99,10 @@ def test_mask_step_registers_every_key_form(raw, tmp_path):
     r = run_bash(step("인증키")["run"], raw, tmp_path)
     assert r.returncode == 0, r.stderr
     lines = r.stdout.splitlines()
-    assert lines and all(line.startswith("::add-mask::") for line in lines)  # 키가 그냥 찍히는 줄 없음
-    masked = {line[len("::add-mask::"):] for line in lines}
+    *masks, shape = lines
+    assert masks and all(line.startswith("::add-mask::") for line in masks)  # 키가 그냥 찍히는 줄 없음
+    assert shape.startswith("키 모양: ")  # 마지막 줄은 키 모양 설명 (tests/test_key_shape.py에서 자세히)
+    masked = {line[len("::add-mask::"):] for line in masks}
     want = {v for v in key_variants(raw) if "\n" not in v}
     assert masked >= want
     assert {FAKE_DECODED, quote_plus(FAKE_DECODED), FAKE_ENCODED, FAKE_ENCODED_LOWER} <= masked

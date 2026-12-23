@@ -20,7 +20,7 @@ from src.config import Config, load_config
 from src.dialogue import Dialogue
 from src.models import KST, Finding, Message, State
 from src.state import all_asleep, decide
-from src.store import Store
+from src.store import Store, open_store
 
 log = logging.getLogger("zoo-air-talk")
 
@@ -177,7 +177,7 @@ def main(argv: Optional[list[str]] = None) -> int:
         path = Path("config.example.yaml")
     cfg = load_config(path)
     from src import summary
-    runner = Runner(cfg, Store(cfg.db_path), on_new_day=lambda store, now: summary.on_new_day(store, now, cfg))
+    runner = Runner(cfg, open_store(cfg), on_new_day=lambda store, now: summary.on_new_day(store, now, cfg))
     if args.once:
         for m in runner.run_cycle():
             print(f"[{m.kind}] {m.station or '알림'}: {m.text}")

@@ -6,7 +6,7 @@ import re
 from dataclasses import dataclass, field
 from pathlib import Path
 from typing import Optional
-from urllib.parse import quote, quote_plus, unquote
+from urllib.parse import quote, quote_plus, unquote, urlsplit
 
 import yaml
 
@@ -101,6 +101,29 @@ def key_variants(raw: Optional[str]) -> set[str]:
     for enc in (quote(dec, safe=""), quote_plus(dec), quote(dec)):
         out.add(enc)
         out.add(re.sub(r"%[0-9A-F]{2}", lambda m: m.group(0).lower(), enc))
+    return {v for v in out if v}
+
+
+DATABASE_URL_ENV = "DATABASE_URL"
+
+
+def database_url_secrets(url: Optional[str]) -> set[str]:
+    """접속 문자열(postgresql://user:비밀번호@host:5432/db)의 비밀번호가 글 속에 나타날 수 있는 모양.
+    URL에 든 그대로(%xx 인코딩), 되돌린 값, 다시 인코딩한 값(대소문자)을 돌려줍니다. 비밀번호가 없으면 빈 집합."""
+    if not url:
+        return set()
+    try:
+        password = urlsplit(url.strip()).password
+    except ValueError:
+        password = None
+    if not password:
+        return set()
+    m = re.search(r"://[^:/@\s]*:([^@\s]+)@", url)
+    raw = m.group(1) if m else password
+    out = {raw, password, unquote(raw)}
+    for enc in (quote(unquote(raw), safe=""), quote_plus(unquote(raw))):
+        out.add(enc)
+        out.add(re.sub(r"%[0-9A-F]{2}", lambda mm: mm.group(0).lower(), enc))
     return {v for v in out if v}
 
 

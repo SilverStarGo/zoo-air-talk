@@ -161,7 +161,7 @@ def render() -> None:
     import streamlit as st
 
     from src.config import load_config
-    from src.store import Store
+    from src.store import open_store
 
     try:
         from src import demo
@@ -191,7 +191,7 @@ def render() -> None:
         st.warning(DEMO_WARNING)
     st.title(cfg.service_name)
 
-    store = Store(cfg.demo_db_path if is_demo else cfg.db_path)
+    store = open_store(cfg, demo=is_demo)  # DATABASE_URL이 있으면 PostgreSQL (발표용은 늘 로컬)
     as_of = datetime.now(KST)
     if is_demo and demo is not None:
         as_of = demo.sim_now(store) or as_of  # 발표용 데이터는 재생한 마지막 시각이 '지금'

@@ -10,7 +10,7 @@ import argparse
 import logging
 import random
 import time
-from datetime import datetime, timedelta
+from datetime import date, datetime, timedelta
 from pathlib import Path
 from typing import Callable, Optional
 
@@ -23,6 +23,8 @@ from src.state import all_asleep, decide
 from src.store import Store, open_store
 
 log = logging.getLogger("zoo-air-talk")
+LAST_DAY_KEY = "last_cycle_day"   # meta: 마지막으로 돈 날짜 (KST, YYYY-MM-DD)
+AWARDED_KEY = "last_award_for"    # meta: 마지막으로 시상한 날 (그 전날의 날짜)
 
 RECORD_LOOKBACK = timedelta(hours=24)
 
@@ -138,13 +140,28 @@ class Runner:
         return msgs
 
     def _maybe_new_day(self, now: datetime) -> None:
+        """날짜가 바뀐 뒤 처음 도는 바퀴에서 한 번만 전날 시상을 합니다.
+        마지막으로 돈 날짜(LAST_DAY_KEY)와 마지막으로 시상한 날짜(AWARDED_KEY)를 DB의 meta 표에 두므로,
+        GitHub Actions처럼 --once로 매번 새로 시작해도 같은 날을 두 번 시상하지 않습니다.
+        시상이 실패하면 날짜를 넘기지 않아 다음 바퀴에 다시 시도합니다."""
         day = now.astimezone(KST).date()
-        if self.last_day is not None and day != self.last_day and self.on_new_day:
-            try:
-                self.on_new_day(self.store, now)  # 전날 시상 (summary.on_new_day)
-            except Exception:
-                log.exception("시상 중 오류")
-        self.last_day = day
+        last = self.last_day
+        if last is None:
+            stored = self.store.get_meta(LAST_DAY_KEY)
+            last = date.fromisoformat(stored) if stored else None
+        if last is not None and day > last and self.on_new_day:
+            prev = (day - timedelta(days=1)).isoformat()
+            if self.store.get_meta(AWARDED_KEY) != prev:
+                try:
+                    self.on_new_day(self.store, now)  # 전날 시상 (summary.on_new_day)
+                except Exception:
+                    log.exception("시상 중 오류")
+                    self.last_day = last
+                    return
+                self.store.set_meta(AWARDED_KEY, prev)
+        if last is None or day >= last:
+            self.last_day = day
+            self.store.set_meta(LAST_DAY_KEY, day.isoformat())
 
     def _post(self, msg: Message) -> Message:
         self.store.add_message(msg)

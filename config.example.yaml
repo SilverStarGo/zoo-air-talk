@@ -16,7 +16,7 @@ api:
   retry_count: 1
   retry_wait_sec: 3
 
-collect_interval_min: 10
+collect_interval_min: 15   # 수집 간격(분). 3곳 × 96번 = 하루 288건 (한도 500건)
 
 db_path: "data/zoo.db"        # 실제 수집 기록 (커밋하지 않음)
 demo_db_path: "data/demo.db"  # 발표용 고장 데이터 (실제 기록과 분리)

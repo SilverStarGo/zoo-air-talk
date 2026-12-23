@@ -1,8 +1,8 @@
-"""10분마다 수집 → 점검 → 상태 결정 → 대사 저장을 차례로 실행합니다 (기획서 3-2, 5-2).
+"""설정한 간격(기본 15분)마다 수집 → 점검 → 상태 결정 → 대사 저장을 차례로 실행합니다 (기획서 3-2, 5-2).
 
 실행 예 (사용자 PC, 인증키는 환경변수로):
     python -m src.main --once      # 한 바퀴만
-    python -m src.main             # 10분마다 계속
+    python -m src.main             # 설정 간격(collect_interval_min, 기본 15분)마다 계속
 """
 from __future__ import annotations
 
@@ -209,7 +209,7 @@ def run_forever(runner: Runner, interval_min: int) -> None:
 
 
 def main(argv: Optional[list[str]] = None) -> int:
-    parser = argparse.ArgumentParser(description="측정소 단톡방 수집기 (10분마다 한 바퀴)")
+    parser = argparse.ArgumentParser(description="측정소 단톡방 수집기 (설정 간격마다 한 바퀴, 기본 15분)")
     parser.add_argument("--once", action="store_true", help="한 바퀴만 실행")
     parser.add_argument("--config", default=None, help="설정 파일 (기본 config.yaml, 없으면 config.example.yaml)")
     args = parser.parse_args(argv)

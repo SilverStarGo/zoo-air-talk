@@ -198,6 +198,46 @@ def fetch_station(cfg: Config, station: str, http=requests, now: Optional[dateti
     return CallResult(station, called_at, status, elapsed, None, _extract_items(body), runner=runner)
 
 
+RETRYABLE_PREFIXES = ("타임아웃", "연결 오류")
+
+
+def is_retryable(call: CallResult) -> bool:
+    """다시 불러 볼 만한 실패인지: 응답을 아예 못 받은 타임아웃(ConnectTimeout, ReadTimeout)과
+    연결 오류(ConnectionError, RemoteDisconnected 포함)만. HTTP 4xx·5xx, API 오류 코드, 응답 해석 오류,
+    인증키 없음은 다시 불러도 낫지 않고 호출 수만 쓰므로 아닙니다."""
+    return call.status_code is None and bool(call.error) and call.error.startswith(RETRYABLE_PREFIXES)
+
+
+def retry_settings(cfg: Config) -> tuple[int, float]:
+    """(다시 부를 횟수, 기다릴 초). 설정 api.retry_count, api.retry_wait_sec (기본 1번, 3초)."""
+    api = cfg.api or {}
+    count = max(0, int(api.get("retry_count", 1)))
+    wait = max(0.0, float(api.get("retry_wait_sec", 3)))
+    return count, wait
+
+
+def fetch_with_retry(cfg: Config, station: str, now: Optional[datetime] = None, fetch=None,
+                     sleep=time.sleep) -> list[CallResult]:
+    """측정소 하나를 부르고, 일시적인 실패면 기다렸다가 다시 부릅니다. 시도마다 CallResult를 하나씩 돌려줍니다
+    (attempt = 1, 2, …). 결과 판정은 마지막 시도로 합니다.
+    now를 주면 다시 부른 호출의 시각은 now + 기다린 시간 + 첫 호출에 걸린 시간으로 둡니다(바퀴 시각을 고정한 시험용)."""
+    fetch = fetch or fetch_station
+    retries, wait = retry_settings(cfg)
+    at = now
+    attempts: list[CallResult] = []
+    for i in range(retries + 1):
+        call = fetch(cfg, station, now=at)
+        call.attempt = i + 1
+        attempts.append(call)
+        if i == retries or not is_retryable(call):
+            break
+        if wait:
+            sleep(wait)
+        if at is not None:
+            at = at + timedelta(seconds=wait + (call.elapsed_ms or 0) / 1000)
+    return attempts
+
+
 def main(argv: Optional[list[str]] = None) -> int:
     parser = argparse.ArgumentParser(description="측정소별 실시간 측정정보를 한 번씩 불러 결과를 요약합니다.")
     parser.add_argument("--once", action="store_true", help="한 번만 호출하고 요약 출력")

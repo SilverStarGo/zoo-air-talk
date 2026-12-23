@@ -53,7 +53,7 @@ def test_collect_manual_only_and_safe():
                    "DATABASE_URL": "${{ secrets.SUPABASE_DB_URL }}"}
     text = (WF_DIR / "collect.yml").read_text(encoding="utf-8")
     assert "upload-artifact" not in text and "git push" not in text
-    assert '#     - cron: "*/10 * * * *"' in text  # 켜는 방법은 주석으로
+    assert '#     - cron: "*/15 * * * *"' in text  # 켜는 방법은 주석으로 (15분 간격)
 
 
 def test_collect_masks_before_anything_runs():

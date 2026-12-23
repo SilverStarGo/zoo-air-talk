@@ -87,7 +87,7 @@ def load_config(path: str | Path) -> Config:
     return Config(
         service_name=data["service_name"],
         api=data["api"],
-        collect_interval_min=int(data.get("collect_interval_min", 10)),
+        collect_interval_min=int(data.get("collect_interval_min", 15)),
         db_path=data.get("db_path", "data/zoo.db"),
         demo_db_path=data.get("demo_db_path", "data/demo.db"),
         stations=stations,

@@ -1,8 +1,8 @@
-"""10분마다 수집 → 점검 → 상태 결정 → 대사 저장을 차례로 실행합니다 (기획서 3-2, 5-2).
+"""설정한 간격(기본 15분)마다 수집 → 점검 → 상태 결정 → 대사 저장을 차례로 실행합니다 (기획서 3-2, 5-2).
 
 실행 예 (사용자 PC, 인증키는 환경변수로):
     python -m src.main --once      # 한 바퀴만
-    python -m src.main             # 10분마다 계속
+    python -m src.main             # 설정 간격(collect_interval_min, 기본 15분)마다 계속
 """
 from __future__ import annotations
 
@@ -16,7 +16,7 @@ from pathlib import Path
 from typing import Callable, Optional
 
 from src.checks import run_all
-from src.collector import fetch_station, install_log_masking, parse_items
+from src.collector import fetch_station, fetch_with_retry, install_log_masking, parse_items
 from src.config import Config, load_config
 from src.dialogue import Dialogue
 from src.models import KST, Finding, Message, State
@@ -41,6 +41,7 @@ class Runner:
         dialogue: Optional[Dialogue] = None,
         fetch: Callable = fetch_station,
         rng: Optional[random.Random] = None,
+        sleep: Callable[[float], None] = time.sleep,
         on_new_day: Optional[Callable[[Store, datetime], None]] = None,
     ):
         self.cfg = cfg
@@ -48,6 +49,7 @@ class Runner:
         self.dialogue = dialogue or Dialogue()
         self.fetch = fetch
         self.rng = rng or random.Random()
+        self.sleep = sleep  # 다시 부르기 전에 기다리는 함수 (시험에서는 기다리지 않게 바꿈)
         self.on_new_day = on_new_day
         # 변화 대사를 같은 방향으로 마지막에 올린 시각. --once로 매번 새로 시작해도 쉬는 시간이 지켜지도록 DB에도 둠
         self.last_change_posts: dict[str, dict] = self._load_change_posts()
@@ -101,12 +103,16 @@ class Runner:
         before = store.latest_record(st.name)
 
         # 1. 수집, 2. 저장
-        call = self.fetch(cfg, st.name, now=now)
-        call_id = store.add_call(call)
+        # 일시적인 실패면 한 번 더 부름. 시도마다 calls에 한 줄씩 (호출 수가 한도 계산과 맞고 첫 실패도 남음)
+        attempts = fetch_with_retry(cfg, st.name, now=now, fetch=self.fetch, sleep=self.sleep)
+        for call in attempts:
+            call_id = store.add_call(call)
+            if not call.ok:
+                again = call is not attempts[-1]
+                log.warning("%s 호출 실패%s: %s", st.name, " (다시 부름)" if again else "", call.error)
+        call = attempts[-1]  # 결과 판정은 마지막 시도로
         if call.ok:
             store.upsert_records(parse_items(call, call_id))
-        else:
-            log.warning("%s 호출 실패: %s", st.name, call.error)
 
         # 3. 점검
         calls = store.calls(st.name, now - self._call_lookback(), now)
@@ -203,7 +209,7 @@ def run_forever(runner: Runner, interval_min: int) -> None:
 
 
 def main(argv: Optional[list[str]] = None) -> int:
-    parser = argparse.ArgumentParser(description="측정소 단톡방 수집기 (10분마다 한 바퀴)")
+    parser = argparse.ArgumentParser(description="측정소 단톡방 수집기 (설정 간격마다 한 바퀴, 기본 15분)")
     parser.add_argument("--once", action="store_true", help="한 바퀴만 실행")
     parser.add_argument("--config", default=None, help="설정 파일 (기본 config.yaml, 없으면 config.example.yaml)")
     args = parser.parse_args(argv)

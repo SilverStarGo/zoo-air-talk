@@ -6,7 +6,7 @@
 - 날짜는 KST 기준입니다(저장된 시각이 +09:00).
 - 종류
   - calls 테이블: 타임아웃, 연결 오류, HTTP 오류, API 오류 코드 (그 밖의 실패는 기타 오류)
-  - findings 테이블: 결측, 갱신 정지, 응답 지연 (10분마다 판정하므로 횟수는 '판정 횟수'입니다)
+  - findings 테이블: 결측, 갱신 정지, 응답 지연 (수집 바퀴마다 판정하므로 횟수는 '판정 횟수'입니다)
 - 근거의 오류 문구에서 인증키는 가립니다.
 - calls_by_runner: 실행기(calls.runner, 예: "Microsoft AS8075 …", 내 PC는 "local")마다 호출 수·실패 수·실패 종류.
   GitHub Actions 실행기 회사에 따라 접속이 갈리는지 볼 때 씁니다. runner 칸이 없는 예전 DB는 "(기록 없음)"으로 셉니다.
@@ -124,7 +124,7 @@ def count(db: Path, day: date) -> dict:
         calls_by_station=calls_by_station,
         calls_by_runner={k: by_runner[k] for k in sorted(by_runner)},
         incidents=incidents,
-        note="결측·갱신 정지·응답 지연의 횟수는 10분마다 한 판정 횟수입니다. 측정값과 통계는 한국환경공단 에어코리아 자료로 직접 계산한 값입니다.",
+        note="결측·갱신 정지·응답 지연의 횟수는 수집 바퀴마다(기본 15분) 한 판정 횟수이고, 호출 실패는 다시 부른 호출도 한 번씩 셉니다. 측정값과 통계는 한국환경공단 에어코리아 자료로 직접 계산한 값입니다.",
     )
 
 

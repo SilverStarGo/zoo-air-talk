@@ -6,14 +6,24 @@ from src.config import ConfigError, get_service_key, load_config
 def test_load_example_config(cfg):
     assert [s.name for s in cfg.stations] == ["종로구", "강남구", "영등포구"]
     assert cfg.station("강남구").animal == "토끼"
-    assert cfg.collect_interval_min == 10
+    assert cfg.collect_interval_min == 15
     assert cfg.thresholds.change_pm25 == 5
     assert cfg.thresholds.air_bad_grades == [3, 4]
 
 
 def test_daily_call_count_within_limit(cfg):
     calls_per_day = len(cfg.stations) * (24 * 60 // cfg.collect_interval_min)
-    assert calls_per_day <= 500  # 기능별 하루 500건 (기획서 3-5)
+    assert calls_per_day == 288 and calls_per_day <= 500  # 기능별 하루 500건 (기획서 3-5)
+
+
+def test_worst_case_with_retry_is_documented(cfg):
+    """모든 호출이 두 번씩 되는 최악의 날은 한도를 넘음 → README·collect.yml에 적어 둠."""
+    from pathlib import Path
+    worst = len(cfg.stations) * (24 * 60 // cfg.collect_interval_min) * (1 + cfg.api["retry_count"])
+    assert worst == 576 > 500
+    root = Path(__file__).resolve().parents[1]
+    assert "576" in (root / "README.md").read_text(encoding="utf-8")
+    assert "576" in (root / ".github" / "workflows" / "collect.yml").read_text(encoding="utf-8")
 
 
 def test_service_key_only_from_env(monkeypatch):

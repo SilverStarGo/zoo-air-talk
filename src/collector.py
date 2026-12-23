@@ -134,12 +134,24 @@ def _extract_items(body) -> list[dict]:
     return [i for i in items if isinstance(i, dict)]
 
 
+RUNNER_ENV = "ZOO_RUNNER"
+RUNNER_MAX = 120
+
+
+def current_runner() -> str:
+    """호출하는 실행기 이름. 환경변수 ZOO_RUNNER(워크플로가 넣음, 예: "Microsoft AS8075 20.161.x.x"), 없으면 "local".
+    줄바꿈·연속 공백은 한 칸으로, 길이는 RUNNER_MAX까지."""
+    text = " ".join(os.environ.get(RUNNER_ENV, "").split())
+    return mask_secret(text)[:RUNNER_MAX] if text else "local"
+
+
 def fetch_station(cfg: Config, station: str, http=requests, now: Optional[datetime] = None) -> CallResult:
     """측정소 하나의 실시간 측정정보를 한 번 부릅니다. 실패해도 예외 없이 CallResult.error에 이유를 적습니다."""
     called_at = now or datetime.now(KST)
+    runner = current_runner()
 
     def fail(status, elapsed, msg, key=None) -> CallResult:
-        return CallResult(station, called_at, status, elapsed, mask_secret(msg, key), [])
+        return CallResult(station, called_at, status, elapsed, mask_secret(msg, key), [], runner=runner)
 
     try:
         key = get_service_key()
@@ -183,7 +195,7 @@ def fetch_station(cfg: Config, station: str, http=requests, now: Optional[dateti
     if code != "00":
         return fail(status, elapsed, f"{code} {header.get('resultMsg', '')}".strip(), key)
 
-    return CallResult(station, called_at, status, elapsed, None, _extract_items(body))
+    return CallResult(station, called_at, status, elapsed, None, _extract_items(body), runner=runner)
 
 
 def main(argv: Optional[list[str]] = None) -> int:

@@ -21,7 +21,7 @@ from src.models import KST, CallResult, Finding, Message, Record, State, StateSp
 SCHEMA = """
 CREATE TABLE IF NOT EXISTS calls(
     id INTEGER PRIMARY KEY, station TEXT, called_at TEXT, status_code INTEGER,
-    elapsed_ms REAL, error TEXT, item_count INTEGER);
+    elapsed_ms REAL, error TEXT, item_count INTEGER, runner TEXT);
 CREATE TABLE IF NOT EXISTS records(
     id INTEGER PRIMARY KEY, station TEXT, data_time TEXT, pm10 REAL, pm25 REAL,
     khai_grade INTEGER, call_id INTEGER, UNIQUE(station, data_time));
@@ -233,10 +233,26 @@ class Store:
 
     def init_schema(self) -> None:
         self.conn.executescript(schema(self.dialect))
+        self._migrate()
         if self.dialect == "postgres":
             for table in TABLES:  # 정책 없이 RLS만 켬: anon·authenticated 키로는 아무것도 못 읽고 못 씀
                 self.conn.execute(f"ALTER TABLE {table} ENABLE ROW LEVEL SECURITY")
         self.conn.commit()
+
+    def _columns(self, table: str) -> set[str]:
+        if self.dialect == "postgres":
+            rows = self.conn.execute(
+                "SELECT column_name FROM information_schema.columns WHERE table_schema = current_schema() "
+                "AND table_name = ?", (table,)).fetchall()
+        else:
+            rows = self.conn.execute(f"PRAGMA table_info({table})").fetchall()
+            return {r[1] for r in rows}
+        return {r[0] for r in rows}
+
+    def _migrate(self) -> None:
+        """예전 DB에 없는 칸을 더합니다 (SQLite·PostgreSQL 둘 다). 있으면 아무것도 안 함."""
+        if "runner" not in self._columns("calls"):
+            self.conn.execute("ALTER TABLE calls ADD COLUMN runner TEXT")
 
     # ---- meta (key/value) ----
     def get_meta(self, key: str) -> Optional[str]:
@@ -261,8 +277,10 @@ class Store:
     # ---- calls ----
     def add_call(self, call: CallResult) -> int:
         cur = self.conn.execute(
-            "INSERT INTO calls(station, called_at, status_code, elapsed_ms, error, item_count) VALUES(?,?,?,?,?,?)",
-            (call.station, _iso(call.called_at), call.status_code, call.elapsed_ms, call.error, len(call.items)),
+            "INSERT INTO calls(station, called_at, status_code, elapsed_ms, error, item_count, runner) "
+            "VALUES(?,?,?,?,?,?,?)",
+            (call.station, _iso(call.called_at), call.status_code, call.elapsed_ms, call.error, len(call.items),
+             call.runner or "local"),
         )
         self.conn.commit()
         call.id = cur.lastrowid
@@ -275,7 +293,7 @@ class Store:
         ).fetchall()
         return [
             CallResult(r["station"], _dt(r["called_at"]), r["status_code"], r["elapsed_ms"], r["error"], [], r["id"],
-                       r["item_count"])
+                       r["item_count"], r["runner"] if "runner" in r.keys() else None)
             for r in rows
         ]
 

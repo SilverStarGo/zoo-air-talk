@@ -226,3 +226,25 @@ def test_clock_going_back_does_not_award(cfg, any_store):
     once(cfg, any_store, datetime(2026, 12, 22, 23, 59, tzinfo=KST), seen)  # 시계가 뒤로 (다른 실행기)
     once(cfg, any_store, datetime(2026, 12, 23, 0, 20, tzinfo=KST), seen)
     assert seen == []
+
+
+def test_change_line_cooldown_survives_separate_once_runs(cfg, any_store):
+    """변화 대사의 쉬는 시간(3시간)이 --once 반복 실행에서도 지켜지는지 (GitHub Actions)."""
+    def rising(now):  # 매시 새 자료, 3시간 전보다 늘 10 높음
+        return CallResult("강남구", now, 200, 300.0, None,
+                          items("강남구", now.replace(minute=0), pm25=lambda i: 20 if i == 0 else 10))
+
+    posted = []
+    for hours in range(5):  # T0, +1h, +2h, +3h, +4h (각각 새 Runner)
+        fetch = FakeFetch()
+        fetch.override["강남구"] = rising
+        msgs = Runner(cfg, any_store, fetch=fetch, rng=random.Random(0)).run_cycle(T0 + timedelta(hours=hours))
+        posted += [hours for m in msgs if m.kind == "change" and m.station == "강남구"]
+    assert posted == [0, 3]  # 처음 한 번, 3시간 지나서 한 번
+
+
+def test_broken_change_posts_meta_is_ignored(cfg):
+    store = Store(":memory:")
+    store.set_meta("last_change_posts", "{not json")
+    runner = Runner(cfg, store, fetch=FakeFetch(), rng=random.Random(0))
+    assert all(v == {} for v in runner.last_change_posts.values())

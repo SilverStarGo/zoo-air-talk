@@ -43,9 +43,10 @@ def collect_steps():
     return load("collect.yml")["jobs"]["collect"]["steps"]
 
 
-def test_collect_manual_only_and_safe():
+def test_collect_schedule_and_safe():
     wf = load("collect.yml")
-    assert list(wf[True]) == ["workflow_dispatch"]  # schedule은 주석으로만
+    assert list(wf[True]) == ["schedule", "workflow_dispatch"]  # push·pull_request로는 돌지 않음
+    assert wf[True]["schedule"] == [{"cron": "*/15 * * * *"}]  # 15분 간격 (하루 288건)
     assert wf["permissions"] == {"contents": "read"}
     assert wf["concurrency"] == {"group": "collect", "cancel-in-progress": False}
     env = wf["jobs"]["collect"]["env"]
@@ -53,7 +54,6 @@ def test_collect_manual_only_and_safe():
                    "DATABASE_URL": "${{ secrets.SUPABASE_DB_URL }}"}
     text = (WF_DIR / "collect.yml").read_text(encoding="utf-8")
     assert "upload-artifact" not in text and "git push" not in text
-    assert '#     - cron: "*/15 * * * *"' in text  # 켜는 방법은 주석으로 (15분 간격)
 
 
 def test_collect_masks_before_anything_runs():

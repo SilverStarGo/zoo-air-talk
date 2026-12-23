@@ -1,0 +1,51 @@
+:root {
+  --room: #b2c7d9;      /* 단톡방 바탕 */
+  --ink: #1f2933;
+  --soft: #52606d;
+  --card: #ffffff;
+  --yellow: #ffe812;
+  font-family: "Malgun Gothic", "Apple SD Gothic Neo", "Noto Sans KR", sans-serif;
+  color: var(--ink);
+}
+* { box-sizing: border-box; }
+body { margin: 0; background: var(--room); min-height: 100vh; }
+
+.top { padding: 14px 16px 8px; padding-top: max(14px, env(safe-area-inset-top)); background: #9bbbd4; }
+.top h1 { margin: 0; font-size: 1.25rem; }
+.updated { margin: 2px 0 0; font-size: .8rem; color: var(--soft); }
+.updated.err { color: #b42318; font-weight: bold; }
+
+main { max-width: 880px; margin: 0 auto; padding: 12px; }
+
+.animals { display: grid; grid-template-columns: repeat(3, 1fr); gap: 10px; }
+.card { background: var(--card); border-radius: 14px; padding: 10px; text-align: center; box-shadow: 0 1px 2px rgba(0,0,0,.08); }
+.card .pic { display: flex; justify-content: center; min-height: 64px; }
+.card .pic .zat-animal { max-width: 100%; }
+.name { margin: 6px 0 2px; font-size: .95rem; }
+.badge { display: inline-block; margin-left: 4px; padding: 0 6px; border-radius: 8px; background: #eef2f6; font-size: .72rem; font-weight: normal; vertical-align: middle; }
+.s-stale .badge, .s-missing .badge, .s-latency .badge { background: #fde2e1; }
+.s-air_bad .badge { background: #fff1c2; }
+.line { margin: 4px 0; font-size: .9rem; }
+.small { margin: 2px 0; font-size: .72rem; color: var(--soft); }
+
+.room h2 { font-size: 1rem; margin: 18px 4px 8px; }
+.hint { font-size: .72rem; font-weight: normal; color: var(--soft); }
+.chat { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; gap: 8px; }
+.msg { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; background: var(--card); border-radius: 4px 14px 14px 14px; padding: 8px 10px; max-width: 92%; }
+.msg .time { font-size: .7rem; color: var(--soft); }
+.msg .who { font-weight: bold; font-size: .85rem; }
+.msg .who img { vertical-align: middle; }
+.msg .text { flex-basis: 100%; font-size: .92rem; line-height: 1.4; overflow-wrap: anywhere; }
+.msg .unread { background: var(--yellow); border-radius: 8px; padding: 0 6px; font-size: .72rem; font-weight: bold; }
+.k-system { align-self: center; background: rgba(0,0,0,.12); border-radius: 12px; max-width: 100%; }
+.k-award { background: #fff7cc; }
+.empty { color: var(--soft); text-align: center; padding: 16px; }
+
+.foot { max-width: 880px; margin: 0 auto; padding: 12px 16px 24px; padding-bottom: max(24px, env(safe-area-inset-bottom)); font-size: .72rem; color: var(--soft); }
+
+@media (max-width: 560px) {
+  .animals { grid-template-columns: 1fr; }
+  .card { display: grid; grid-template-columns: auto 1fr; column-gap: 10px; text-align: left; align-items: center; }
+  .card .pic { grid-row: span 4; }
+  .name, .line, .small { grid-column: 2; }
+}

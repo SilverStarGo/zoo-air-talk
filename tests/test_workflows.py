@@ -21,7 +21,7 @@ def test_tests_workflow_shape():
     text = (WF_DIR / "tests.yml").read_text(encoding="utf-8")
     assert "secrets." not in text and "AIRKOREA_SERVICE_KEY" not in text  # 실제 키·Secret 안 씀
     runs = [s.get("run", "") for s in job["steps"]]
-    assert "pip install -r requirements.txt" in runs and any("pytest" in r for r in runs)
+    assert "pip install -r requirements-dev.txt" in runs and any("pytest" in r for r in runs)
 
 
 # ---- collect.yml ----

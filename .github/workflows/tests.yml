@@ -45,7 +45,7 @@ jobs:
           cache: pip
 
       - name: 의존성 설치
-        run: pip install -r requirements.txt
+        run: pip install -r requirements-dev.txt
 
       - name: pytest (SQLite + PostgreSQL)
         run: python -m pytest -q -rs

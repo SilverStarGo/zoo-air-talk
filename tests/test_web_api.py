@@ -1,0 +1,210 @@
+"""Vercel 화면: /api/state 내용(src/web_api.py), 서버 함수(api/state.py), 읽기 전용 연결, 정적 파일, 설정."""
+import importlib.util
+import json
+import struct
+import threading
+import urllib.error
+import urllib.request
+from datetime import datetime, timedelta
+from functools import partial
+from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
+from pathlib import Path
+
+import pytest
+
+from conftest import TEST_DATABASE_URL, needs_postgres
+from src.dialogue import Dialogue
+from src.models import KST, Message, Record, State
+from src.store import Store, StoreConnectionError
+from src.web_api import OK_CACHE, READ_URL_ENV, build_state, state_response
+
+ROOT = Path(__file__).resolve().parent.parent
+PUBLIC = ROOT / "public"
+T = datetime(2026, 12, 23, 16, 0, tzinfo=KST)
+PW = "SuperSecretPw9"
+
+
+def seed(s):
+    s.upsert_records([Record("종로구", T, 40.0, 20.0, 2)])
+    s.set_state("종로구", State.AIR_OK, T - timedelta(hours=1))
+    s.set_state("강남구", State.STALE, T - timedelta(hours=1))
+    s.add_message(Message("종로구", T - timedelta(minutes=30), State.AIR_OK, "오늘 산책 각이다", "normal"))
+    s.add_message(Message(None, T - timedelta(minutes=10), None, "<b>알림</b>", "system"))
+
+
+@pytest.fixture
+def store():
+    s = Store(":memory:")
+    seed(s)
+    yield s
+    s.close()
+
+
+# ---- build_state ----
+def test_build_state_cards(cfg, store):
+    data = build_state(cfg, store, Dialogue(ROOT / "dialogue.yaml"), T)
+    assert data["service_name"] == cfg.service_name and data["as_of"] == "2026-12-23T16:00:00+09:00"
+    assert [c["station"] for c in data["cards"]] == ["종로구", "강남구", "영등포구"]
+    bear, rabbit, fox = data["cards"]
+    assert bear["state"] == "AIR_OK" and bear["state_label"] == "공기 좋음·보통"
+    assert bear["value_line"] == "PM10 40 · PM2.5 20 ㎍/㎥ · 등급 2"
+    assert bear["data_time"] == "2026-12-23T16:00:00+09:00" and bear["time_line"] == "측정 시각 2026-12-23 16:00"
+    assert 'class="zat-animal"' in bear["animal_html"]
+    assert rabbit["state"] == "STALE" and rabbit["pm25"] is None
+    assert fox["state"] is None and fox["status_line"] == "아직 소식이 없어요"
+    json.dumps(data, ensure_ascii=False)  # 그대로 JSON이 됨
+
+
+def test_build_state_chat_newest_first(cfg, store):
+    chat = build_state(cfg, store, Dialogue(ROOT / "dialogue.yaml"), T)["chat"]
+    assert [r["kind"] for r in chat] == ["system", "normal"]
+    assert chat[0]["text"] == "<b>알림</b>"  # 글은 그대로 두고, 화면이 textContent로 넣음
+    assert chat[0]["who_html"] == "📢 알림"
+    assert chat[1]["who"] == "🐻 곰" and "<img" in chat[1]["who_html"] and chat[1]["time"] == "15:30"
+    assert chat[1]["unread"] == 1  # 강남구 토끼가 잠들어 있음
+
+
+# ---- state_response ----
+def test_state_response_ok(store):
+    status, headers, body = state_response(lambda: store, now=T)
+    assert status == 200 and headers["Cache-Control"] == OK_CACHE
+    assert headers["Content-Type"] == "application/json; charset=utf-8"
+    assert json.loads(body)["cards"][0]["animal"] == "곰"
+
+
+def test_state_response_without_read_url(monkeypatch, capsys):
+    from src.web_api import open_reader
+
+    monkeypatch.delenv(READ_URL_ENV, raising=False)
+    status, headers, body = state_response(open_reader)
+    assert status == 503 and headers["Cache-Control"] == "no-store"
+    assert "error" in json.loads(body)
+    assert READ_URL_ENV in capsys.readouterr().err  # 이유는 로그에만
+
+
+def test_state_response_hides_unknown_error_text(capsys):
+    def boom():
+        raise RuntimeError(f"postgresql://zoo_reader:{PW}@host/db 실패")
+
+    status, _, body = state_response(boom)
+    err = capsys.readouterr().err
+    assert status == 503 and PW not in body.decode("utf-8") and PW not in err
+    assert "RuntimeError" in err
+
+
+def test_readonly_connect_error_is_masked():
+    pytest.importorskip("psycopg")
+    url = f"postgresql://zoo_reader:{PW}@127.0.0.1:1/postgres"
+    with pytest.raises(StoreConnectionError) as e:
+        Store.postgres_readonly(url, connect_timeout=2)
+    assert PW not in str(e.value)
+
+
+# ---- 읽기 전용 연결 (PostgreSQL) ----
+@needs_postgres
+def test_postgres_readonly_reads_but_cannot_write(cfg, pg_store_factory):
+    import psycopg
+
+    writer = pg_store_factory()
+    seed(writer)
+    schema = writer.conn.execute("SELECT current_schema()").fetchone()[0]
+    reader = Store.postgres_readonly(TEST_DATABASE_URL, schema_name=schema)
+    try:
+        data = build_state(cfg, reader, Dialogue(ROOT / "dialogue.yaml"), T)
+        assert data["cards"][0]["pm10"] == 40.0 and len(data["chat"]) == 2
+        with pytest.raises(psycopg.errors.ReadOnlySqlTransaction):
+            reader.add_message(Message("종로구", T, State.AIR_OK, "쓰기", "normal"))
+    finally:
+        reader.close()
+
+
+# ---- 서버 함수 api/state.py ----
+def _serve(handler_cls):
+    server = ThreadingHTTPServer(("127.0.0.1", 0), handler_cls)
+    threading.Thread(target=server.serve_forever, daemon=True).start()
+    return server, f"http://127.0.0.1:{server.server_address[1]}"
+
+
+def test_vercel_handler_without_env_is_503(monkeypatch):
+    monkeypatch.delenv(READ_URL_ENV, raising=False)
+    spec = importlib.util.spec_from_file_location("vercel_api_state", ROOT / "api" / "state.py")
+    mod = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(mod)
+    assert issubclass(mod.handler, BaseHTTPRequestHandler)
+    server, base = _serve(mod.handler)
+    try:
+        with pytest.raises(urllib.error.HTTPError) as e:
+            urllib.request.urlopen(base + "/api/state", timeout=10)
+        assert e.value.code == 503 and e.value.headers["Cache-Control"] == "no-store"
+    finally:
+        server.shutdown()
+        server.server_close()
+
+
+def test_preview_serves_page_and_api(tmp_path, monkeypatch):
+    import yaml
+
+    from src.web_preview import PreviewHandler
+
+    data = yaml.safe_load((ROOT / "config.example.yaml").read_text(encoding="utf-8"))
+    data["db_path"] = str(tmp_path / "zoo.db")
+    (tmp_path / "config.yaml").write_text(yaml.safe_dump(data, allow_unicode=True), encoding="utf-8")
+    s = Store(tmp_path / "zoo.db")
+    seed(s)
+    s.close()
+    monkeypatch.setenv("ZOO_CONFIG", str(tmp_path / "config.yaml"))
+    monkeypatch.delenv("DATABASE_URL", raising=False)
+    server, base = _serve(partial(PreviewHandler, directory=str(PUBLIC)))
+    try:
+        page = urllib.request.urlopen(base + "/", timeout=10).read().decode("utf-8")
+        assert '<link rel="manifest" href="/manifest.webmanifest">' in page
+        api = json.loads(urllib.request.urlopen(base + "/api/state", timeout=30).read())
+        assert api["cards"][0]["pm10"] == 40.0
+    finally:
+        server.shutdown()
+        server.server_close()
+
+
+# ---- 정적 파일 · 설정 ----
+def _png_size(path):
+    head = path.read_bytes()[:24]
+    assert head[:8] == b"\x89PNG\r\n\x1a\n"
+    return struct.unpack(">II", head[16:24])
+
+
+def test_manifest_and_icons():
+    m = json.loads((PUBLIC / "manifest.webmanifest").read_text(encoding="utf-8"))
+    assert m["display"] == "standalone" and m["start_url"] == "/"
+    sizes = {i["sizes"]: i["src"] for i in m["icons"]}
+    for size in (192, 512):
+        assert _png_size(PUBLIC / sizes[f"{size}x{size}"].lstrip("/")) == (size, size)
+
+
+def test_service_worker_never_caches_api():
+    sw = (PUBLIC / "sw.js").read_text(encoding="utf-8")
+    assert 'url.pathname.startsWith("/api/")' in sw
+    shell = sw.split("const SHELL = [", 1)[1].split("]", 1)[0]
+    assert "/api" not in shell
+    for f in json.loads("[" + shell + "]"):
+        assert (PUBLIC / ("index.html" if f == "/" else f.lstrip("/"))).exists(), f
+
+
+def test_page_puts_message_text_as_text_only():
+    js = (PUBLIC / "app.js").read_text(encoding="utf-8")
+    assert '"text", (r.kind === "award" ? "🏆 " : "") + r.text' in js  # el(..., text) → textContent
+    assert "innerHTML = r.text" not in js
+
+
+def test_vercel_json():
+    v = json.loads((ROOT / "vercel.json").read_text(encoding="utf-8"))
+    assert v["regions"] == ["icn1"]  # DB(서울)와 같은 곳에서 함수 실행
+    assert v["outputDirectory"] == "public"
+    assert "tests/**" in v["functions"]["api/**/*.py"]["excludeFiles"]
+
+
+def test_runtime_requirements_are_small():
+    runtime = (ROOT / "requirements.txt").read_text(encoding="utf-8").lower()
+    for heavy in ("streamlit", "openpyxl", "pytest"):
+        assert heavy not in runtime
+    dev = (ROOT / "requirements-dev.txt").read_text(encoding="utf-8")
+    assert "-r requirements.txt" in dev and "streamlit" in dev and "pytest" in dev

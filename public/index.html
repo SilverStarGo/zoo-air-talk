@@ -1,0 +1,33 @@
+<!doctype html>
+<html lang="ko">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+  <title>측정소 단톡방</title>
+  <meta name="description" content="에어코리아 측정소 3곳의 상태를 동물 단톡방으로 보여 줍니다.">
+  <meta name="theme-color" content="#9bbbd4">
+  <link rel="manifest" href="/manifest.webmanifest">
+  <link rel="icon" href="/icons/icon-192.png" type="image/png">
+  <link rel="apple-touch-icon" href="/icons/icon-192.png">
+  <link rel="stylesheet" href="/style.css">
+</head>
+<body>
+  <header class="top">
+    <h1 id="title">측정소 단톡방</h1>
+    <p class="updated" id="updated" aria-live="polite">불러오는 중…</p>
+  </header>
+
+  <main>
+    <section class="animals" id="animals" aria-label="측정소 동물 3마리"></section>
+
+    <section class="room" aria-labelledby="room-title">
+      <h2 id="room-title">단톡방 <span class="hint">최근 메시지가 위에 옵니다</span></h2>
+      <ol class="chat" id="chat"></ol>
+    </section>
+  </main>
+
+  <footer class="foot" id="footer">출처: 한국환경공단 에어코리아</footer>
+
+  <script src="/app.js" defer></script>
+</body>
+</html>

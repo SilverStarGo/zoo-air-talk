@@ -221,7 +221,7 @@ create policy zoo_reader_read on public.states for select to zoo_reader using (t
 create policy zoo_reader_read on public.messages for select to zoo_reader using (true);
 ```
 
-2. Supabase 위쪽 **Connect**에서 **Transaction pooler**(포트 `6543`) 주소를 복사합니다. 사용자 이름 `postgres.<프로젝트ref>`를 `zoo_reader.<프로젝트ref>`로 바꾸고, `[YOUR-PASSWORD]` 자리에 1의 비밀번호를 넣습니다. 서버 함수는 요청마다 잠깐 붙었다 끊으므로 Transaction pooler가 맞습니다.
+2. Supabase 위쪽 **Connect**에서 **Transaction pooler**(포트 `6543`) 주소를 복사합니다. 사용자 이름 `postgres.<프로젝트ref>`를 `zoo_reader.<프로젝트ref>`로 바꾸고, `[YOUR-PASSWORD]` 자리에 1의 비밀번호를 넣습니다. 서버 함수는 요청마다 잠깐 붙었다 끊으므로 Transaction pooler가 맞습니다. Connect 화면(Direct → Connection string)에 Transaction pooler가 없으면 Session pooler 주소를 복사해 포트만 `5432`에서 `6543`으로 바꿉니다(같은 주소에서 포트로 방식을 나눔).
 3. Vercel → **Add New → Project** → `zoo-air-talk`를 Import합니다. Framework Preset은 **Other**, Root Directory는 `./` 그대로 둡니다. `vercel.json`의 `"framework": null`이 Other로 고정하므로, 화면에서 `Python`으로 잡혀 보여도 이 값이 앞섭니다. (Python 프리셋으로 배포하면 `src/app.py`·`src/main.py`에서 시작점을 찾다가 `PYTHON_ENTRYPOINT_NOT_FOUND`로 실패합니다.)
 4. **Environment Variables**에 이름 `SUPABASE_READ_URL`, 값 2의 주소를 넣고 **Deploy**를 누릅니다.
 5. 배포 주소 뒤에 `/api/state`를 붙여 열어 JSON이 나오는지 보고, 주소를 휴대폰으로 열어 **홈 화면에 추가**합니다.

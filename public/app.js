@@ -78,6 +78,15 @@ function renderChat(rows, cards) {
   }
 }
 
+function renderForecast(f) {
+  $("forecast").hidden = !f; // 내일 예보가 아직 없으면 칸을 숨김
+  if (!f) return;
+  $("forecast-face").innerHTML = faceSvg("토끼", null);
+  $("forecast-line").replaceChildren("내일 서울 초미세먼지 예보는 ", el("b", "", f.grade), "이래");
+  $("forecast-by").textContent = `${f.announced_at.slice(5, 10)} ${f.announced_at.slice(11, 13)}시 발표 · 에어코리아`;
+  $("forecast-overall").textContent = f.overall;
+}
+
 function renderPoses() {
   $("poses").replaceChildren(...POSES.map(([state, name, meaning]) => {
     const li = el("li");
@@ -109,6 +118,7 @@ async function load() {
     $("headline").textContent = data.headline || "";
     renderCards(data.cards, data.as_of);
     $("animals").classList.toggle("paused", !!data.stopped_notice);
+    renderForecast(data.forecast);
     renderChart(data.history);
     renderCollect(data.collect);
     renderChat(data.chat, data.cards);

@@ -291,6 +291,7 @@ def test_page_puts_message_text_as_text_only():
     assert 'el("p", "text", r.text)' in js  # el(..., text) → textContent
     sinks = [line.strip() for line in js.splitlines() if "innerHTML =" in line]
     assert sinks == ["pic.innerHTML = animalSvg(c.animal, c.state);", "face.innerHTML = faceSvg(card.animal, card.state);",
+                     '$("forecast-face").innerHTML = faceSvg("토끼", null);',
                      'pic.innerHTML = animalSvg("곰", state);']
     assert "innerHTML" not in (PUBLIC / "chart.js").read_text(encoding="utf-8")
 

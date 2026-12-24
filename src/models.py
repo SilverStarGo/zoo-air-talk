@@ -60,6 +60,16 @@ class Record:
 
 
 @dataclass
+class Forecast:
+    """에어코리아 공식 예보 한 건 (서울 초미세먼지). 글은 받은 그대로입니다."""
+
+    announced_at: datetime
+    target_date: str  # YYYY-MM-DD
+    grade: str  # 좋음·보통·나쁨·매우나쁨
+    overall: str  # 예보 개황 원문
+
+
+@dataclass
 class Finding:
     """점검 규칙이 찾은 이상 한 건."""
 

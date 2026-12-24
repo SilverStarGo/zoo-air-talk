@@ -16,7 +16,7 @@ from datetime import datetime
 from pathlib import Path
 from typing import Optional
 
-from src.models import KST, CallResult, Finding, Message, Record, State, StateSpan
+from src.models import KST, CallResult, Finding, Forecast, Message, Record, State, StateSpan
 
 SCHEMA = """
 CREATE TABLE IF NOT EXISTS calls(
@@ -33,14 +33,17 @@ CREATE TABLE IF NOT EXISTS messages(
     id INTEGER PRIMARY KEY, station TEXT, posted_at TEXT, state INTEGER, text TEXT, kind TEXT);
 CREATE TABLE IF NOT EXISTS meta(
     key TEXT PRIMARY KEY, value TEXT);
+CREATE TABLE IF NOT EXISTS forecasts(
+    id INTEGER PRIMARY KEY, announced_at TEXT, target_date TEXT, grade TEXT, overall TEXT,
+    UNIQUE(announced_at, target_date));
 CREATE INDEX IF NOT EXISTS idx_calls_station_time ON calls(station, called_at);
 CREATE INDEX IF NOT EXISTS idx_records_station_time ON records(station, data_time);
 CREATE INDEX IF NOT EXISTS idx_findings_time ON findings(judged_at);
 CREATE INDEX IF NOT EXISTS idx_states_station ON states(station, started_at);
 CREATE INDEX IF NOT EXISTS idx_messages_time ON messages(posted_at);
 """
-TABLES = ("calls", "records", "findings", "states", "messages", "meta")
-TIME_COLUMNS = ("called_at", "data_time", "judged_at", "started_at", "ended_at", "posted_at")
+TABLES = ("calls", "records", "findings", "states", "messages", "meta", "forecasts")
+TIME_COLUMNS = ("called_at", "data_time", "judged_at", "started_at", "ended_at", "posted_at", "announced_at")
 POSTGRES_PREFIXES = ("postgresql://", "postgres://")
 
 
@@ -376,6 +379,25 @@ class Store:
             "SELECT * FROM records WHERE station = ? ORDER BY data_time DESC LIMIT 1", (station,)
         ).fetchone()
         return None if r is None else self._record(r)
+
+    # ---- forecasts ----
+    def upsert_forecasts(self, forecasts: list[Forecast]) -> None:
+        self.conn.executemany(
+            "INSERT INTO forecasts(announced_at, target_date, grade, overall) VALUES(?,?,?,?) "
+            "ON CONFLICT(announced_at, target_date) DO UPDATE SET grade = excluded.grade, overall = excluded.overall",
+            [(_iso(f.announced_at), f.target_date, f.grade, f.overall) for f in forecasts],
+        )
+        self.conn.commit()
+
+    def last_forecast_at(self) -> Optional[datetime]:
+        return _dt(self.conn.execute("SELECT MAX(announced_at) FROM forecasts").fetchone()[0])
+
+    def forecast(self, target_date: str) -> Optional[Forecast]:
+        """그날에 대한 가장 최근 예보."""
+        r = self.conn.execute(
+            "SELECT announced_at, target_date, grade, overall FROM forecasts WHERE target_date = ? "
+            "ORDER BY announced_at DESC LIMIT 1", (target_date,)).fetchone()
+        return None if r is None else Forecast(_dt(r[0]), r[1], r[2], r[3])
 
     # ---- findings ----
     def add_findings(self, findings: list[Finding]) -> None:

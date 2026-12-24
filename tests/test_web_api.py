@@ -17,7 +17,7 @@ from src.config import load_config
 from src.dialogue import Dialogue
 from src.models import KST, CallResult, Message, Record, State
 from src.store import Store, StoreConnectionError
-from src.web_api import OK_CACHE, READ_URL_ENV, build_state, collect_stats, state_response
+from src.web_api import OK_CACHE, READ_URL_ENV, build_state, collect_stats, state_response, stopped_notice
 
 ROOT = Path(__file__).resolve().parent.parent
 PUBLIC = ROOT / "public"
@@ -97,9 +97,29 @@ def test_page_survives_when_calls_is_unreadable(cfg, any_store, capsys):
     any_store.conn.execute("DROP TABLE calls")
     any_store.conn.commit()
     data = build_state(cfg, any_store, Dialogue(ROOT / "dialogue.yaml"), T)
-    assert data["collect"] is None
+    assert data["collect"] is None and data["stopped_notice"] is None
     assert data["cards"][0]["pm10"] == 40.0 and len(data["chat"]) == 2
     assert "수집 기록을 읽지 못함" in capsys.readouterr().err
+
+
+# ---- 수집 멈춤 안내 ----
+def test_stopped_notice_after_three_rounds(cfg, any_store):
+    add_round(any_store, T, 종로구=[True])
+    assert stopped_notice(cfg, any_store, T + timedelta(minutes=45)) is None
+    text = "수집이 멈췄어요. 마지막 수집 12-23 16:00. 아래 값은 지금 공기와 다를 수 있어요."
+    assert stopped_notice(cfg, any_store, T + timedelta(minutes=46)) == text
+    assert stopped_notice(cfg, any_store, T + timedelta(days=8)) == text  # 24시간이 지나도 계속 알림
+
+
+def test_failed_calls_are_not_stopped(cfg, store):
+    """접속이 계속 실패해도 수집은 돌고 있는 것이므로 멈춤 안내를 띄우지 않음."""
+    add_round(store, T - timedelta(hours=3), 종로구=[True])
+    add_round(store, T - timedelta(minutes=10), 종로구=[False, False])
+    assert stopped_notice(cfg, store, T) is None
+
+
+def test_no_stopped_notice_without_calls(cfg, store):
+    assert build_state(cfg, store, Dialogue(ROOT / "dialogue.yaml"), T)["stopped_notice"] is None
 
 
 # ---- state_response ----

@@ -53,6 +53,7 @@ class WidgetView:
     rows: list[WidgetRow] = field(default_factory=list)
     notice: Optional[str] = None  # NO_DATA / TRY_LATER / None
     updated: str = ""             # 위젯이 읽은 시각 "HH:MM"
+    stopped: Optional[str] = None  # 수집이 멈췄다는 안내 (배포 화면에서 읽을 때만)
 
 
 def _db_path(cfg: Config) -> Path:
@@ -114,7 +115,8 @@ def cloud_view(cfg: Config, as_of: Optional[datetime] = None, http=requests, tim
     try:
         resp = http.get(STATE_URL, timeout=timeout)
         resp.raise_for_status()
-        by_station = {c["station"]: c for c in resp.json()["cards"]}
+        data = resp.json()
+        by_station = {c["station"]: c for c in data["cards"]}
         rows = []
         for st in cfg.stations:  # 창의 줄 순서(설정 순서)에 맞춤
             c = by_station[st.name]
@@ -123,6 +125,7 @@ def cloud_view(cfg: Config, as_of: Optional[datetime] = None, http=requests, tim
             rows.append(_row({"station": st.name, "animal": st.animal, "emoji": st.emoji, "state": state,
                               "face": FACE.get(state), "data_time": t, "pm25": c["pm25"]}))
         view.rows = rows
+        view.stopped = data.get("stopped_notice")
     except Exception:  # noqa: BLE001  따로 도는 스레드에서 부르므로, 무슨 오류든 안내로 바꿔 돌려줌
         view.notice = TRY_LATER
     return view
@@ -202,6 +205,9 @@ def run(cfg: Config, refresh_ms: int = REFRESH_MS, fetch: Optional[Callable[[], 
     close.pack(side="right")
     close.bind("<Button-1>", lambda _e: root.destroy())
 
+    stopped = tk.Label(root, text="", font=small, bg=COLORS["bg"], fg=COLORS["warn"], anchor="w", justify="left",
+                       wraplength=280)  # 수집이 멈췄을 때만 제목 아래에 붙임
+
     body = tk.Frame(root, bg=COLORS["bg"])
     body.pack(fill="x", padx=8)
     canvases, names, details = [], [], []
@@ -257,6 +263,11 @@ def run(cfg: Config, refresh_ms: int = REFRESH_MS, fetch: Optional[Callable[[], 
 
     def show(view):
         animator.set_states(view)
+        if view.stopped:
+            stopped.configure(text=f"⚠ {view.stopped}")
+            stopped.pack(fill="x", padx=8, after=top)
+        elif view.notice != TRY_LATER:  # 못 읽었을 때는 마지막 안내를 그대로 둠
+            stopped.pack_forget()
         for i, st in enumerate(cfg.stations):
             if view.notice == TRY_LATER or i >= len(view.rows):
                 details[i].configure(text=view.notice if view.notice else "", fg=COLORS["warn"])

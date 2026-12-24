@@ -1,17 +1,22 @@
 """바탕화면 위젯 시험. 창(tkinter) 없이 화면에 보여 줄 줄만 시험합니다 (가짜 DB)."""
+import json
 import sqlite3
 import sys
+import threading
+import time
 import types
 from datetime import datetime, timedelta
 from unittest import mock
 
 import pytest
+import requests
 
 from src import widget
 from src.app import animal_cards
 from src.dialogue import Dialogue
 from src.models import KST, Record, State
 from src.store import Store
+from src.web_api import state_response
 
 T = datetime(2026, 12, 22, 12, 5, tzinfo=KST)
 
@@ -119,13 +124,84 @@ def test_relative_db_path_is_from_repo_root(cfg):
     assert widget._db_path(cfg) == widget.ROOT / "data" / "zoo.db"
 
 
+# ---- 배포 화면(/api/state)에서 읽기 ----
+class FakeHttp:
+    def __init__(self, status=200, body=b"", exc=None):
+        self.status, self.body, self.exc, self.urls = status, body, exc, []
+
+    def get(self, url, timeout):
+        self.urls.append(url)
+        if self.exc:
+            raise self.exc
+        resp = requests.Response()
+        resp.status_code, resp._content = self.status, self.body
+        return resp
+
+
+def test_cloud_rows_match_local_rows(cfg, db):
+    """진짜 /api/state 답으로 만든 줄이 같은 DB를 직접 읽은 줄과 같음."""
+    status, _, body = state_response(lambda: Store.open_readonly(db), now=T)
+    http = FakeHttp(status, body)
+    view = widget.cloud_view(cfg, as_of=T, http=http)
+    assert view == widget.widget_view(cfg, db, as_of=T)
+    assert http.urls == [widget.STATE_URL]
+
+
+def test_cloud_rows_follow_config_order(cfg, db):
+    data = json.loads(state_response(lambda: Store.open_readonly(db), now=T)[2])
+    data["cards"].reverse()
+    view = widget.cloud_view(cfg, as_of=T, http=FakeHttp(body=json.dumps(data).encode()))
+    assert [r.station for r in view.rows] == ["종로구", "강남구", "영등포구"]
+
+
+@pytest.mark.parametrize("http", [
+    FakeHttp(exc=requests.ConnectionError("끊김")), FakeHttp(503, b'{"error": "x"}'), FakeHttp(body=b"<html>"),
+    FakeHttp(body=b'{"cards": []}'),
+])
+def test_cloud_failure_says_try_later(cfg, http):
+    view = widget.cloud_view(cfg, as_of=T, http=http)
+    assert view.notice == widget.TRY_LATER and view.rows == []
+
+
+def test_window_does_not_wait_for_internet(cfg):
+    """받는 동안 창은 멈추지 않고, 다 받으면 화면에 넣고 1분 뒤를 예약합니다."""
+    fake, root, made = fake_tk()
+    go = threading.Event()
+
+    def fetch():
+        go.wait(5)
+        return widget.WidgetView([widget.WidgetRow("종로구", "🐻 곰", "😷 마스크", "12-22 12:00", "PM2.5 65",
+                                                   State.AIR_BAD)] * 3, None, "12:05")
+
+    with mock.patch.dict(sys.modules, {"tkinter": fake}), mock.patch.object(widget, "draw_animal"):
+        widget.run(cfg, refresh_ms=60000, fetch=fetch)
+    root.mainloop.assert_called_once()  # fetch가 끝나기 전에 창이 뜸
+    wait = next(c.args[1] for c in root.after.call_args_list if c.args[0] == widget.POLL_MS)
+    root.after.reset_mock()
+    wait()
+    assert [c.args[0] for c in root.after.call_args_list] == [widget.POLL_MS]  # 아직이면 다시 확인
+    go.set()
+    for _ in range(100):
+        root.after.reset_mock()
+        wait()
+        if root.after.call_args.args[0] == 60000:
+            break
+        time.sleep(0.02)
+    root.after.assert_called_once()
+    texts = [c.kwargs.get("text") for lb in made["Label"] for c in lb.configure.call_args_list]
+    assert any(t and "12-22 12:00 · PM2.5 65" in t for t in texts)
+
+
+@pytest.mark.parametrize("argv,cloud", [([], True), (["--local"], False)])
+def test_main_reads_cloud_unless_local(argv, cloud):
+    with mock.patch.object(widget, "run") as run:
+        assert widget.main(argv) == 0
+    assert (run.call_args.kwargs["fetch"] is not None) == cloud
+
+
 def fake_tk():
     fake = types.ModuleType("tkinter")
     root = mock.MagicMock()
-    root.winfo_reqwidth.return_value = 300
-    root.winfo_reqheight.return_value = 200
-    root.winfo_screenwidth.return_value = 1920
-    root.winfo_screenheight.return_value = 1080
     fake.Tk = mock.MagicMock(return_value=root)
     fake.Frame = mock.MagicMock()
     made = {"Label": [], "Canvas": []}
@@ -161,7 +237,7 @@ def test_window_code_runs_with_fake_tkinter(cfg, db):
     assert any(t and "🐻 곰 · 뛰어놂" in t for t in texts)
     assert any(t and "12-22 12:00 · PM2.5 19" in t for t in texts)
     assert any(t and "출처: 한국환경공단 에어코리아" in t for t in texts)
-    root.geometry.assert_called_with("+1596+808")
+    root.geometry.assert_called_with("-24-72")
     root.mainloop.assert_called_once()
 
 

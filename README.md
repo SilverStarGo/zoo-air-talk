@@ -176,7 +176,7 @@ select vault.update_secret(
 - **비밀번호와 접속 문자열은 채팅, 이슈, 커밋, 파일 어디에도 적지 않습니다.** GitHub Secret과 내 PC의 환경변수에만 넣습니다. 프로그램은 로그·오류·DB에 남는 글에서 비밀번호와 인증키를 `***`로 가리고, 워크플로는 둘 다 `::add-mask::`로 등록합니다.
 - **무료 플랜은 7일 동안 활동이 없으면 프로젝트가 일시 정지됩니다.** 15분 수집을 켜 두면 활동이 계속 생기지만, 수동 실행만 하는 동안에는 멈출 수 있습니다. 멈추면 Supabase 대시보드에서 다시 켭니다(Restore).
 - **보안:** 프로그램은 모든 표에 행 수준 보안(RLS)을 켭니다(정책 없음). Supabase는 public 스키마의 표를 anon 키로 REST API에 공개하는데, RLS가 켜져 있으면 anon 키로는 아무것도 읽거나 쓸 수 없습니다. 우리 프로그램은 DB 비밀번호로 직접 붙으므로 영향을 받지 않습니다.
-- **내 PC에서 Supabase 기록 보기:** 환경변수 `DATABASE_URL`에 같은 주소를 넣고 `streamlit run src/app.py`나 `python -m src.report`를 실행합니다. 바탕화면 위젯과 incident-report 스크립트는 아직 내 PC의 SQLite만 읽습니다.
+- **내 PC에서 Supabase 기록 보기:** 환경변수 `DATABASE_URL`에 같은 주소를 넣고 `streamlit run src/app.py`나 `python -m src.report`를 실행합니다. incident-report 스크립트는 아직 내 PC의 SQLite만 읽습니다.
 - **하루 시상·변화 대사:** `--once`로 매번 새로 시작해도 마지막으로 돈 날짜, 시상한 날, 변화 대사 시각을 DB의 `meta` 표에 두므로, 날짜가 바뀐 뒤 첫 실행에서 한 번만 시상하고 변화 대사의 3시간 쉬는 시간도 지켜집니다.
 - **시험 워크플로** (`.github/workflows/tests.yml`): pull request마다 PostgreSQL 컨테이너를 띄워 pytest 전체를 SQLite와 PostgreSQL 둘 다로 돌립니다. 실제 API와 Secret은 쓰지 않습니다. 내 PC에서 PostgreSQL로도 시험하려면 시험용 DB 주소를 `TEST_DATABASE_URL`에 넣습니다(시험마다 새 스키마를 만들고 지우며, 다른 표는 건드리지 않습니다).
 
@@ -257,8 +257,8 @@ python -m src.widget
 - 측정소마다 한 줄씩 동물, 지금 모습(뛰어놂·잠듦·배고픔·마스크·느릿느릿), 마지막 측정 시각, PM2.5를 보여 줍니다.
 - 동물은 몸통 전체를 16×18칸 픽셀 그림(`src/sprites.py`)으로 그리고, 상태마다 움직입니다. 뛰어놂은 콩콩 뛰며 ♪, 느릿느릿은 반쯤 감은 눈으로 옆걸음, 마스크는 좌우로 흔들며 "콜록", 배고픔은 꾸벅 내려가며 "꼬르륵", 잠듦은 감은 눈에 "Zzz"입니다. 움직임은 1분 새로 읽기와 따로, 동물마다 자기 상태의 간격(0.16~1초)으로 다시 그립니다.
 - 화면(`src/app.py`)과 같은 계산을 써서, 웹 화면과 같은 상태·숫자가 나옵니다.
-- 수집하지 않고 `data/zoo.db`를 읽기 전용으로 1분마다 읽습니다. 수집기(`python -m src.main`)를 따로 켜 두어야 값이 바뀝니다.
-- DB가 없으면 "아직 기록 없음", 수집기가 쓰는 중이라 잠겨 있으면 "잠시 후 다시"를 보여 줍니다.
+- 수집하지 않고 배포 화면의 `/api/state`를 1분마다 읽습니다. 그래서 비밀값 없이 어느 PC에서나 배포 화면과 같은 값이 나옵니다. 인터넷이 끊기면 "잠시 후 다시"를 보여 줍니다.
+- `python -m src.widget --local`은 내 PC의 `data/zoo.db`를 읽기 전용으로 읽습니다. 수집기(`python -m src.main`)를 따로 켜 두어야 값이 바뀝니다. DB가 없으면 "아직 기록 없음", 수집기가 쓰는 중이라 잠겨 있으면 "잠시 후 다시"를 보여 줍니다.
 
 **엑셀 보고서**
 
@@ -329,7 +329,7 @@ python -m pytest -q
 | 중복 저장 | `test_store.py` | 같은 응답을 두 번 저장해도 기록 수 그대로 |
 | 보고서 검증 | `test_report.py` | 기록의 건수·평균이 엑셀 칸 값과 같음 |
 | 픽셀 그림·움직임 | `test_sprites.py`, `test_pixel_web.py` | 위젯과 웹 화면이 같은 그림·움직임. 잠들면 눈 감음, 마스크는 공기 나쁨일 때만 |
-| 바탕화면 위젯 | `test_widget.py` | DB 없음·잠김일 때 안내 표시, DB를 읽기만 함 |
+| 바탕화면 위젯 | `test_widget.py` | 배포 화면과 같은 값, 인터넷 끊김·DB 없음·잠김일 때 안내 표시, 읽기만 함 |
 | Vercel 화면·PWA | `test_web_api.py` | Streamlit과 같은 카드·단톡방 값, 읽기 전용 연결에서 쓰기는 막힘, 오류 때 503과 비밀값 없는 안내, 서비스 워커는 데이터를 저장하지 않음 |
 | 플러그인 훅·장애 집계 | `test_plugin_hooks.py`, `test_plugin_incidents.py` | `.env`·`*.db`·인증키·실패한 테스트가 있으면 커밋을 막음 |
 

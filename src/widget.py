@@ -1,29 +1,35 @@
 """바탕화면 위젯: 측정소 3곳의 상태를 작은 창으로 늘 띄워 둡니다.
 
-    python -m src.widget
+    python -m src.widget           # 배포 화면의 /api/state를 읽음 (인터넷 필요, 비밀값 없음)
+    python -m src.widget --local   # 내 PC의 수집 DB(cfg.db_path)를 읽기 전용(sqlite mode=ro)으로 읽음
 
-- 수집하지 않고 수집 DB(cfg.db_path)를 읽기 전용(sqlite mode=ro)으로 1분마다 읽습니다.
+- 수집하지 않고 1분마다 읽기만 합니다.
 - 상태와 숫자는 화면(src/app.py)의 animal_cards()를 그대로 써서, 웹 화면과 같은 결과를 냅니다.
 - tkinter는 Python 기본 모듈이고, 창을 띄우는 run() 안에서만 씁니다. 그래서 줄을 만드는
-  함수(widget_view)는 화면이 없는 곳에서도 시험할 수 있습니다.
+  함수(cloud_view, widget_view)는 화면이 없는 곳에서도 시험할 수 있습니다.
 """
 from __future__ import annotations
 
 import argparse
 import sqlite3
+import threading
 from dataclasses import dataclass, field
 from datetime import datetime
 from pathlib import Path
-from typing import Optional
+from typing import Callable, Optional
 
-from src.app import MOOD, NO_STATE_FACE, ROOT, _config_path, animal_cards
+import requests
+
+from src.app import FACE, MOOD, NO_STATE_FACE, ROOT, _config_path, animal_cards
 from src.config import Config, load_config
 from src.dialogue import Dialogue
 from src import sprites
-from src.models import KST
+from src.models import KST, State
 from src.store import Store
 
+STATE_URL = "https://zoo-air-talk.vercel.app/api/state"
 REFRESH_MS = 60_000  # 1분
+POLL_MS = 100        # 인터넷에서 다 받았는지 확인하는 간격
 NO_DATA = "아직 기록 없음"
 TRY_LATER = "잠시 후 다시"
 SOURCE = "출처: 한국환경공단 에어코리아"
@@ -101,6 +107,27 @@ def widget_view(cfg: Config, db_path: Path | str, as_of: Optional[datetime] = No
     return view
 
 
+def cloud_view(cfg: Config, as_of: Optional[datetime] = None, http=requests, timeout: float = 10) -> WidgetView:
+    """배포 화면의 /api/state로 만든 줄. 인터넷이 끊겼거나 답이 이상하면 '잠시 후 다시'를 notice에 담습니다."""
+    as_of = as_of or datetime.now(KST)
+    view = WidgetView(updated=as_of.astimezone(KST).strftime("%H:%M"))
+    try:
+        resp = http.get(STATE_URL, timeout=timeout)
+        resp.raise_for_status()
+        by_station = {c["station"]: c for c in resp.json()["cards"]}
+        rows = []
+        for st in cfg.stations:  # 창의 줄 순서(설정 순서)에 맞춤
+            c = by_station[st.name]
+            state = None if c["state"] is None else State[c["state"]]
+            t = None if c["data_time"] is None else datetime.fromisoformat(c["data_time"])
+            rows.append(_row({"station": st.name, "animal": st.animal, "emoji": st.emoji, "state": state,
+                              "face": FACE.get(state), "data_time": t, "pm25": c["pm25"]}))
+        view.rows = rows
+    except Exception:  # noqa: BLE001  따로 도는 스레드에서 부르므로, 무슨 오류든 안내로 바꿔 돌려줌
+        view.notice = TRY_LATER
+    return view
+
+
 # ---------------------------------------------------------------- 동물 그림 (픽셀 그림, src/sprites.py)
 CANVAS_W = sprites.GRID_W * sprites.CELL_PX  # 154px
 CANVAS_H = sprites.GRID_H * sprites.CELL_PX  # 168px
@@ -154,7 +181,8 @@ class Animator:
 COLORS = {"bg": "#FFFDF5", "fg": "#333333", "muted": "#888888", "warn": "#B26A00", "sleep": "#5B6B8C"}
 
 
-def run(cfg: Config, refresh_ms: int = REFRESH_MS) -> None:
+def run(cfg: Config, refresh_ms: int = REFRESH_MS, fetch: Optional[Callable[[], WidgetView]] = None) -> None:
+    """fetch를 주면 그 함수로(인터넷이라 느릴 수 있어 따로 도는 스레드에서), 없으면 내 PC의 DB에서 읽습니다."""
     import tkinter as tk
 
     root = tk.Tk()
@@ -212,8 +240,22 @@ def run(cfg: Config, refresh_ms: int = REFRESH_MS) -> None:
     db = _db_path(cfg)
     animator = Animator([s.name for s in cfg.stations], [s.animal for s in cfg.stations])
 
-    def refresh():  # 1분마다: DB 읽기
-        view = widget_view(cfg, db, dialogue=dialogue)
+    def refresh():  # 1분마다: 새로 읽기
+        if fetch is None:
+            show(widget_view(cfg, db, dialogue=dialogue))
+            return
+        got: list[WidgetView] = []
+        threading.Thread(target=lambda: got.append(fetch()), daemon=True).start()
+
+        def wait():  # 받는 동안에도 동물이 계속 움직이게, 창은 기다리지 않고 가끔 확인만 함
+            if got:
+                show(got[0])
+            else:
+                root.after(POLL_MS, wait)
+
+        root.after(POLL_MS, wait)
+
+    def show(view):
         animator.set_states(view)
         for i, st in enumerate(cfg.stations):
             if view.notice == TRY_LATER or i >= len(view.rows):
@@ -227,25 +269,24 @@ def run(cfg: Config, refresh_ms: int = REFRESH_MS) -> None:
         footer.configure(text=f"읽은 시각 {view.updated}{note} · {SOURCE}")
         root.after(refresh_ms, refresh)
 
-    def tick(i):  # 동물마다 자기 상태의 간격으로 다시 그리기 (DB는 읽지 않음)
+    def tick(i):  # 동물마다 자기 상태의 간격으로 다시 그리기 (새로 읽지 않음)
         delay = animator.step(i, canvases[i])
         root.after(delay, lambda: tick(i))
 
     refresh()
     for i in range(len(canvases)):
         tick(i)
-    root.update_idletasks()
-    w, h = root.winfo_reqwidth(), root.winfo_reqheight()
-    root.geometry(f"+{root.winfo_screenwidth() - w - 24}+{root.winfo_screenheight() - h - 72}")  # 오른쪽 아래
+    root.geometry("-24-72")  # 오른쪽 아래. 끝에서 잰 거리라, 값이 나중에 와서 창이 넓어져도 화면 밖으로 안 나감
     root.mainloop()
 
 
 def main(argv: Optional[list[str]] = None) -> int:
-    p = argparse.ArgumentParser(description="측정소 3곳 상태를 바탕화면 위젯으로 보여 줍니다 (DB 읽기만)")
+    p = argparse.ArgumentParser(description="측정소 3곳 상태를 바탕화면 위젯으로 보여 줍니다 (읽기만)")
+    p.add_argument("--local", action="store_true", help="배포 화면 대신 내 PC의 수집 DB를 읽음")
     p.add_argument("--config", default=None, help="설정 파일 (기본: 화면과 같음)")
     args = p.parse_args(argv)
     cfg = load_config(Path(args.config) if args.config else _config_path())
-    run(cfg)
+    run(cfg, fetch=None if args.local else lambda: cloud_view(cfg))
     return 0
 
 

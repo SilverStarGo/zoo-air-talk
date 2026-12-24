@@ -25,6 +25,7 @@ READ_URL_ENV = "SUPABASE_READ_URL"
 OK_CACHE = "public, max-age=0, s-maxage=60, stale-while-revalidate=240"  # Vercel이 60초 동안 같은 답을 돌려줌
 COLLECT_WINDOW = timedelta(hours=24)
 HISTORY_HOURS = 24
+FORECAST_GRADES = ("좋음", "보통", "나쁨", "매우나쁨")
 STOPPED_ROUNDS = 3  # 이 회차 수만큼 호출이 없으면 수집이 멈춘 것으로 봄 (15분 간격이면 45분)
 
 
@@ -83,6 +84,18 @@ def pm25_history(cfg, store, as_of: datetime) -> dict:
         by_time = {r.data_time: r.pm25 for r in store.records(st.name, hours[0], as_of)}
         series.append({"station": st.name, "animal": st.animal, "values": [by_time.get(h) for h in hours]})
     return {"hours": [_iso(h) for h in hours], "series": series}
+
+
+def tomorrow_forecast(store, as_of: datetime) -> Optional[dict]:
+    """내일 서울 초미세먼지 공식 예보. 아직 없거나 forecasts 표를 읽을 권한이 없으면 None이고, 화면은 이 칸만 숨깁니다."""
+    try:
+        f = store.forecast(f"{as_of.astimezone(KST) + timedelta(days=1):%Y-%m-%d}")
+    except Exception as exc:  # noqa: BLE001  이 칸 때문에 화면 전체가 멈추지 않게
+        print(f"[api/state] 예보를 읽지 못함: {type(exc).__name__}", file=sys.stderr)
+        return None
+    if f is None or f.grade.replace(" ", "") not in FORECAST_GRADES:  # "예보없음" 같은 값
+        return None
+    return {"date": f.target_date, "grade": f.grade, "overall": f.overall, "announced_at": _iso(f.announced_at)}
 
 
 def stopped_notice(cfg, store, as_of: datetime) -> Optional[str]:
@@ -157,6 +170,7 @@ def build_state(cfg, store, dialogue: Dialogue, as_of: datetime) -> dict:
         "as_of": _iso(as_of),
         "headline": "수집이 멈췄어요\n지금 공기를 알 수 없어요" if stopped else headline(cards),
         "cards": cards,
+        "forecast": tomorrow_forecast(store, as_of),
         "history": pm25_history(cfg, store, as_of),
         "chat": chat,
         "collect": collect_stats(store, as_of),

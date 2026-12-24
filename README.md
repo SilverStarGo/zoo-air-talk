@@ -197,7 +197,7 @@ streamlit run src/app.py
 ```
 
 - `api/state.py`: Vercel 서버 함수입니다. 동물 카드와 단톡방 JSON을 돌려주며, 내용은 `src/web_api.py`가 Streamlit 화면과 같은 계산 함수(`animal_cards`, `chat_rows`)로 만듭니다. Vercel이 60초 동안 같은 답을 돌려주므로 DB를 자주 부르지 않습니다.
-- `public/`: 화면(`index.html`, `app.js`, `style.css`), 동물 그림(`animals.js`), 그래프(`chart.js`)와 PWA 설정(`manifest.webmanifest`, `sw.js`, 아이콘)입니다. 화면은 1분마다 새로 읽습니다. 동물들은 이어진 언덕에 함께 있고, 하늘은 측정소마다 그 상태대로 따로 바뀝니다. 그 아래에는 최근 24시간 PM2.5 그래프(값이 없는 시간은 선을 끊고, 같은 값을 표로도 볼 수 있음)와 단톡방이 있고, 맨 아래에는 동물 표정의 뜻, 3곳만 보여 주는 이유(하루 호출 한도)와 최근 24시간의 수집 성공률(다시 불러서 성공한 것 포함)과 모든 측정소가 실패한 회차 수를 보여 줍니다. 서비스 워커는 화면 파일만 저장해 두고 데이터(`/api/`)는 저장하지 않습니다.
+- `public/`: 화면(`index.html`, `app.js`, `style.css`), 동물 그림(`animals.js`), 그래프(`chart.js`)와 PWA 설정(`manifest.webmanifest`, `sw.js`, 아이콘)입니다. 화면은 1분마다 새로 읽습니다. 동물들은 이어진 언덕에 함께 있고, 하늘은 측정소마다 그 상태대로 따로 바뀝니다. 그 아래에는 내일 서울 초미세먼지 공식 예보(`src/forecast.py`가 하루 네 번 발표에 맞춰 받음, 원문을 펼쳐 볼 수 있음), 최근 24시간 PM2.5 그래프(값이 없는 시간은 선을 끊고, 같은 값을 표로도 볼 수 있음)와 단톡방이 있고, 맨 아래에는 동물 표정의 뜻, 3곳만 보여 주는 이유(하루 호출 한도)와 최근 24시간의 수집 성공률(다시 불러서 성공한 것 포함)과 모든 측정소가 실패한 회차 수를 보여 줍니다. 서비스 워커는 화면 파일만 저장해 두고 데이터(`/api/`)는 저장하지 않습니다.
 - `vercel.json`: 함수 지역을 서울(`icn1`)로 둡니다. DB가 서울에 있어서 기본 지역(미국)보다 빠릅니다.
 - DB 연결은 `Store.postgres_readonly`로 엽니다. 표를 만들지 않고 모든 트랜잭션을 읽기 전용으로 엽니다.
 
@@ -210,7 +210,7 @@ python -m src.web_preview
 `http://127.0.0.1:8000`을 엽니다.
 
 배포 준비:
-1. Supabase SQL Editor에서 **읽기 전용 계정** `zoo_reader`를 만듭니다. 비밀번호는 영문과 숫자로만 직접 정해 `여기에_비밀번호` 자리에 넣고, 실행한 뒤 쿼리를 지웁니다. 화면에 필요한 세 표(`records`, `states`, `messages`)와 `calls`의 네 칸(수집 성공률 계산용)만 읽을 수 있고, `findings`·`meta`는 읽지 못합니다. 모든 표에 RLS가 켜져 있으므로 이 계정에만 읽기 정책을 붙입니다. anon 키는 계속 막혀 있습니다.
+1. Supabase SQL Editor에서 **읽기 전용 계정** `zoo_reader`를 만듭니다. 비밀번호는 영문과 숫자로만 직접 정해 `여기에_비밀번호` 자리에 넣고, 실행한 뒤 쿼리를 지웁니다. 화면에 필요한 네 표(`records`, `states`, `messages`, `forecasts`)와 `calls`의 네 칸(수집 성공률 계산용)만 읽을 수 있고, `findings`·`meta`는 읽지 못합니다. 모든 표에 RLS가 켜져 있으므로 이 계정에만 읽기 정책을 붙입니다. anon 키는 계속 막혀 있습니다.
 
 ```sql
 create role zoo_reader with login password '여기에_비밀번호';
@@ -221,9 +221,11 @@ create policy zoo_reader_read on public.states for select to zoo_reader using (t
 create policy zoo_reader_read on public.messages for select to zoo_reader using (true);
 grant select (station, called_at, attempt, error) on public.calls to zoo_reader;
 create policy zoo_reader_read on public.calls for select to zoo_reader using (true);
+grant select on public.forecasts to zoo_reader;
+create policy zoo_reader_read on public.forecasts for select to zoo_reader using (true);
 ```
 
-   이미 `zoo_reader`를 만들었다면 마지막 두 줄만 실행합니다. 이 권한이 없으면 화면에서 "최근 24시간 수집 기록" 칸만 숨고 나머지는 그대로 나옵니다.
+   이미 `zoo_reader`를 만들었다면 아직 실행하지 않은 줄만 실행합니다. `calls` 권한이 없으면 화면에서 수집 성공률 칸만, `forecasts` 권한이 없으면 내일 예보 칸만 숨고 나머지는 그대로 나옵니다. `forecasts` 표는 수집이 한 번 돌아야 생깁니다.
 
 2. Supabase 위쪽 **Connect**에서 **Transaction pooler**(포트 `6543`) 주소를 복사합니다. 사용자 이름 `postgres.<프로젝트ref>`를 `zoo_reader.<프로젝트ref>`로 바꾸고, `[YOUR-PASSWORD]` 자리에 1의 비밀번호를 넣습니다. 서버 함수는 요청마다 잠깐 붙었다 끊으므로 Transaction pooler가 맞습니다. Connect 화면(Direct → Connection string)에 Transaction pooler가 없으면 Session pooler 주소를 복사해 포트만 `5432`에서 `6543`으로 바꿉니다(같은 주소에서 포트로 방식을 나눔).
 3. Vercel → **Add New → Project** → `zoo-air-talk`를 Import합니다. Framework Preset은 **Other**, Root Directory는 `./` 그대로 둡니다. `vercel.json`의 `"framework": null`이 Other로 고정하므로, 화면에서 `Python`으로 잡혀 보여도 이 값이 앞섭니다. (Python 프리셋으로 배포하면 `src/app.py`·`src/main.py`에서 시작점을 찾다가 `PYTHON_ENTRYPOINT_NOT_FOUND`로 실패합니다.)
@@ -231,7 +233,7 @@ create policy zoo_reader_read on public.calls for select to zoo_reader using (tr
 5. 배포 주소 뒤에 `/api/state`를 붙여 열어 JSON이 나오는지 보고, 주소를 휴대폰으로 열어 **홈 화면에 추가**합니다.
 
 - 주소와 비밀번호는 채팅, 이슈, 커밋, 파일 어디에도 적지 않습니다. Vercel 환경변수에만 넣습니다. 접속 오류 메시지의 비밀번호는 가려지고, 화면에는 "데이터를 불러오지 못했어요"만 보입니다.
-- `main`에 병합할 때마다 Vercel이 새로 배포합니다. 읽기 계정을 없애려면 네 표의 정책을 지우고(`drop policy zoo_reader_read on public.records;`를 `states`, `messages`, `calls`에도), 권한을 거둔 뒤(`revoke select on public.records, public.states, public.messages from zoo_reader;`, `revoke select (station, called_at, attempt, error) on public.calls from zoo_reader;`, `revoke usage on schema public from zoo_reader;`) `drop role zoo_reader;`를 실행합니다.
+- `main`에 병합할 때마다 Vercel이 새로 배포합니다. 읽기 계정을 없애려면 다섯 표의 정책을 지우고(`drop policy zoo_reader_read on public.records;`를 `states`, `messages`, `calls`, `forecasts`에도), 권한을 거둔 뒤(`revoke select on public.records, public.states, public.messages, public.forecasts from zoo_reader;`, `revoke select (station, called_at, attempt, error) on public.calls from zoo_reader;`, `revoke usage on schema public from zoo_reader;`) `drop role zoo_reader;`를 실행합니다.
 
 **발표용 데이터** (실제 기록과 다른 `data/demo.db`에만 씁니다. API를 부르지 않습니다.)
 

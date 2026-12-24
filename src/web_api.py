@@ -17,14 +17,14 @@ from src.app import (CHAT_LIMIT, FOOTER, LOOKBACK, _config_path, _recent_spans, 
                      animal_cards, chat_rows)
 from src.config import load_config
 from src.dialogue import Dialogue
-from src.models import KST
-from src.pixel_web import animal_html, who_html
+from src.models import KST, State
 from src.store import StoreConnectionError, is_postgres_url
 
 ROOT = Path(__file__).resolve().parent.parent
 READ_URL_ENV = "SUPABASE_READ_URL"
 OK_CACHE = "public, max-age=0, s-maxage=60, stale-while-revalidate=240"  # Vercel이 60초 동안 같은 답을 돌려줌
 COLLECT_WINDOW = timedelta(hours=24)
+HISTORY_HOURS = 24
 STOPPED_ROUNDS = 3  # 이 회차 수만큼 호출이 없으면 수집이 멈춘 것으로 봄 (15분 간격이면 45분)
 
 
@@ -74,6 +74,17 @@ def collect_stats(store, as_of: datetime) -> Optional[dict]:
     }
 
 
+def pm25_history(cfg, store, as_of: datetime) -> dict:
+    """그래프용 최근 24시간 PM2.5. 값이 없거나 기록이 빠진 시간은 None이고, 채워 넣지 않습니다."""
+    end = as_of.astimezone(KST).replace(minute=0, second=0, microsecond=0)
+    hours = [end - timedelta(hours=h) for h in range(HISTORY_HOURS, -1, -1)]
+    series = []
+    for st in cfg.stations:
+        by_time = {r.data_time: r.pm25 for r in store.records(st.name, hours[0], as_of)}
+        series.append({"station": st.name, "animal": st.animal, "values": [by_time.get(h) for h in hours]})
+    return {"hours": [_iso(h) for h in hours], "series": series}
+
+
 def stopped_notice(cfg, store, as_of: datetime) -> Optional[str]:
     """수집이 아예 멈췄을 때의 안내. 돌고 있으면 None. 잠드는 판정은 수집할 때만 하므로, 수집이 멈추면 동물이
     마지막 모습으로 남아 정상처럼 보입니다. 호출이 실패해도 기록은 남으므로 접속 실패와는 구분됩니다."""
@@ -87,11 +98,42 @@ def stopped_notice(cfg, store, as_of: datetime) -> Optional[str]:
     return f"수집이 멈췄어요. 마지막 수집 {last:%m-%d %H:%M}. 아래 값은 지금 공기와 다를 수 있어요."
 
 
+# 제목에 쓰는 말: (뒤에 다른 말이 이어질 때, 문장이 끝날 때)
+HEADLINE = {
+    State.STALE.name: ("소식이 끊겼고", "소식이 끊겼어요"),
+    State.MISSING.name: ("값이 비었고", "값이 비었어요"),
+    State.AIR_BAD.name: ("공기가 나쁘고", "공기가 나빠요"),
+    State.LATENCY.name: ("답이 느리고", "답이 느려요"),
+    State.AIR_OK.name: ("공기가 괜찮고", "공기가 괜찮아요"),
+}
+
+
+def headline(cards: list[dict]) -> str:
+    """화면 맨 위 두 줄 제목. 동네마다 상태가 다르면 우선순위가 높은 두 가지를 어디 이야기인지 밝혀 적습니다."""
+    names: dict[str, list[str]] = {}
+    for state in State:  # 우선순위 순서
+        stations = [c["station"] for c in cards if c["state"] == state.name]
+        if stations:
+            names[state.name] = stations
+    if not names:
+        return "동물들의 소식을\n기다리고 있어요"
+    first, *rest = names
+    if len(names[first]) == len(cards):
+        return f"{len(cards)}곳 모두\n{HEADLINE[first][1]}"
+
+    def who(state: str) -> str:
+        text = "·".join(names[state])
+        return text + ("은" if (ord(text[-1]) - 0xAC00) % 28 else "는")
+
+    if not rest:
+        return f"{who(first)}\n{HEADLINE[first][1]}"
+    return f"{who(first)} {HEADLINE[first][0]}\n{who(rest[0])} {HEADLINE[rest[0]][1]}"
+
+
 def build_state(cfg, store, dialogue: Dialogue, as_of: datetime) -> dict:
     """화면 한 장에 필요한 값. 단톡방은 최근 메시지가 위에 옵니다(Streamlit 화면과 같음)."""
     cards = []
     for c in animal_cards(cfg, store, dialogue, as_of):
-        label = f"{c['animal']} {c['state_label']}".strip()
         cards.append({
             "station": c["station"],
             "animal": c["animal"],
@@ -105,18 +147,20 @@ def build_state(cfg, store, dialogue: Dialogue, as_of: datetime) -> dict:
             "data_time": _iso(c["data_time"]),
             "value_line": _value_line(c),
             "time_line": _time_line(c),
-            "animal_html": animal_html(c["animal"], c["state"], label=label),  # 위젯·Streamlit과 같은 픽셀 그림
         })
     spans = _recent_spans(store, as_of)
     messages = store.messages(as_of - LOOKBACK, as_of)[-CHAT_LIMIT:]
-    chat = [dict(r, who_html=who_html(cfg, r["who"])) for r in chat_rows(cfg, messages, spans, as_of)[::-1]]
+    chat = [dict(r, station=m.station) for m, r in zip(messages, chat_rows(cfg, messages, spans, as_of))][::-1]
+    stopped = stopped_notice(cfg, store, as_of)
     return {
         "service_name": cfg.service_name,
         "as_of": _iso(as_of),
+        "headline": "수집이 멈췄어요\n지금 공기를 알 수 없어요" if stopped else headline(cards),
         "cards": cards,
+        "history": pm25_history(cfg, store, as_of),
         "chat": chat,
         "collect": collect_stats(store, as_of),
-        "stopped_notice": stopped_notice(cfg, store, as_of),
+        "stopped_notice": stopped,
         "footer": FOOTER,
     }
 

@@ -17,7 +17,7 @@ from src.config import load_config
 from src.dialogue import Dialogue
 from src.models import KST, CallResult, Message, Record, State
 from src.store import Store, StoreConnectionError
-from src.web_api import OK_CACHE, READ_URL_ENV, build_state, collect_stats, state_response, stopped_notice
+from src.web_api import OK_CACHE, READ_URL_ENV, build_state, collect_stats, headline, pm25_history, state_response, stopped_notice
 
 ROOT = Path(__file__).resolve().parent.parent
 PUBLIC = ROOT / "public"
@@ -50,7 +50,6 @@ def test_build_state_cards(cfg, store):
     assert bear["state"] == "AIR_OK" and bear["state_label"] == "공기 좋음·보통"
     assert bear["value_line"] == "PM10 40 · PM2.5 20 ㎍/㎥ · 등급 2"
     assert bear["data_time"] == "2026-12-23T16:00:00+09:00" and bear["time_line"] == "측정 시각 2026-12-23 16:00"
-    assert 'class="zat-animal"' in bear["animal_html"]
     assert rabbit["state"] == "STALE" and rabbit["pm25"] is None
     assert fox["state"] is None and fox["status_line"] == "아직 소식이 없어요"
     json.dumps(data, ensure_ascii=False)  # 그대로 JSON이 됨
@@ -60,9 +59,48 @@ def test_build_state_chat_newest_first(cfg, store):
     chat = build_state(cfg, store, Dialogue(ROOT / "dialogue.yaml"), T)["chat"]
     assert [r["kind"] for r in chat] == ["system", "normal"]
     assert chat[0]["text"] == "<b>알림</b>"  # 글은 그대로 두고, 화면이 textContent로 넣음
-    assert chat[0]["who_html"] == "📢 알림"
-    assert chat[1]["who"] == "🐻 곰" and "<img" in chat[1]["who_html"] and chat[1]["time"] == "15:30"
+    assert chat[0]["who"] == "📢 알림" and chat[0]["station"] is None
+    assert chat[1]["who"] == "🐻 곰" and chat[1]["station"] == "종로구" and chat[1]["time"] == "15:30"
     assert chat[1]["unread"] == 1  # 강남구 토끼가 잠들어 있음
+
+
+# ---- 제목 ----
+@pytest.mark.parametrize("states,text", [
+    (["AIR_OK"] * 3, "3곳 모두\n공기가 괜찮아요"),
+    (["AIR_BAD"] * 3, "3곳 모두\n공기가 나빠요"),
+    (["STALE", "AIR_OK", "AIR_OK"], "종로구는 소식이 끊겼고\n강남구·영등포구는 공기가 괜찮아요"),
+    (["AIR_OK", "AIR_BAD", "STALE"], "영등포구는 소식이 끊겼고\n강남구는 공기가 나빠요"),  # 우선순위 높은 두 가지
+    (["AIR_OK", None, None], "종로구는\n공기가 괜찮아요"),
+    ([None] * 3, "동물들의 소식을\n기다리고 있어요"),
+])
+def test_headline(states, text):
+    assert headline([{"station": n, "state": s} for n, s in zip(("종로구", "강남구", "영등포구"), states)]) == text
+
+
+def test_headline_particle_and_every_state():
+    assert headline([{"station": "수원", "state": "STALE"}, {"station": "종로구", "state": "AIR_OK"}]).startswith("수원은 ")
+    for state in State:
+        assert headline([{"station": "종로구", "state": state.name}])
+
+
+def test_headline_when_collection_stopped(cfg, store):
+    add_round(store, T - timedelta(hours=3), 종로구=[True])
+    assert build_state(cfg, store, Dialogue(ROOT / "dialogue.yaml"), T)["headline"].startswith("수집이 멈췄어요")
+
+
+# ---- 24시간 그래프 ----
+def test_pm25_history_keeps_gaps(cfg, any_store):
+    any_store.upsert_records([
+        Record("종로구", T - timedelta(hours=25), 1.0, 99.0, 1),  # 24시간 밖
+        Record("종로구", T - timedelta(hours=24), 1.0, 11.0, 1),
+        Record("종로구", T - timedelta(hours=2), 1.0, None, None),  # 결측
+        Record("종로구", T, 1.0, 20.0, 2),
+    ])
+    h = pm25_history(cfg, any_store, T + timedelta(minutes=40))
+    assert len(h["hours"]) == 25 and h["hours"][0] == "2026-12-22T16:00:00+09:00" and h["hours"][-1] == "2026-12-23T16:00:00+09:00"
+    assert [s["animal"] for s in h["series"]] == [st.animal for st in cfg.stations]
+    assert h["series"][0]["values"] == [11.0] + [None] * 23 + [20.0]
+    assert h["series"][1]["values"] == [None] * 25
 
 
 # ---- 최근 24시간 수집 기록 ----
@@ -250,8 +288,22 @@ def test_service_worker_never_caches_api():
 
 def test_page_puts_message_text_as_text_only():
     js = (PUBLIC / "app.js").read_text(encoding="utf-8")
-    assert '"text", (r.kind === "award" ? "🏆 " : "") + r.text' in js  # el(..., text) → textContent
-    assert "innerHTML = r.text" not in js
+    assert 'el("p", "text", r.text)' in js  # el(..., text) → textContent
+    sinks = [line.strip() for line in js.splitlines() if "innerHTML =" in line]
+    assert sinks == ["pic.innerHTML = animalSvg(c.animal, c.state);", "face.innerHTML = faceSvg(card.animal, card.state);",
+                     'pic.innerHTML = animalSvg("곰", state);']
+    assert "innerHTML" not in (PUBLIC / "chart.js").read_text(encoding="utf-8")
+
+
+def test_web_draws_every_animal_and_state(cfg):
+    js, css, app, chart = ((PUBLIC / f).read_text(encoding="utf-8") for f in ("animals.js", "style.css", "app.js", "chart.js"))
+    for st in cfg.stations:
+        assert f"  {st.animal}: {{ body:" in js
+    for state in State:
+        assert f".s-{state.name.lower()} {{" in css
+        assert f'["{state.name}", ' in app  # 표정 안내
+    for st in cfg.stations:
+        assert f'{st.animal}: "#' in chart  # 그래프 선 색
 
 
 def test_vercel_json():

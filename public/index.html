@@ -5,7 +5,7 @@
   <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
   <title>숨톡</title>
   <meta name="description" content="에어코리아 측정소 3곳의 상태를 동물 단톡방으로 보여 줍니다.">
-  <meta name="theme-color" content="#9bbbd4">
+  <meta name="theme-color" content="#f5f5fc">
   <link rel="manifest" href="/manifest.webmanifest">
   <link rel="icon" href="/icons/icon-192.png" type="image/png">
   <link rel="apple-touch-icon" href="/icons/icon-192.png">
@@ -13,30 +13,57 @@
 </head>
 <body>
   <header class="top">
-    <h1 id="title">숨톡</h1>
-    <p class="tagline">측정소 동물들의 단톡방</p>
+    <div class="brand">
+      <h1 id="title">숨톡</h1>
+      <p class="tagline">측정소 동물들의 단톡방</p>
+    </div>
+    <p class="headline" id="headline"></p>
     <p class="updated" id="updated" aria-live="polite">불러오는 중…</p>
   </header>
 
   <main>
     <p class="stopped" id="stopped" role="alert" hidden></p>
 
-    <section class="animals" id="animals" aria-label="측정소 동물 3마리"></section>
+    <section class="scene" id="animals" aria-label="측정소 동물 3마리"></section>
 
-    <section class="collect" id="collect" aria-labelledby="collect-title" hidden>
-      <h2 id="collect-title">최근 24시간 수집 기록</h2>
-      <p class="collect-main" id="collect-main"></p>
-      <p class="small">해외에 있는 GitHub 실행기에서 부른 결과이며, 측정소의 성능이 아닙니다. 직접 계산한 값입니다.</p>
+    <section class="trend" id="trend" aria-labelledby="trend-title" hidden>
+      <h2 id="trend-title">최근 24시간 초미세먼지 <span class="hint">PM2.5, ㎍/㎥</span></h2>
+      <ul class="legend" id="legend"></ul>
+      <div class="plot" id="plot" tabindex="0" role="group" aria-label="세 측정소의 PM2.5 선 그래프. 좌우 화살표로 시각을 옮길 수 있고, 같은 값이 아래 표에 있습니다."></div>
+      <details class="as-table">
+        <summary>표로 보기</summary>
+        <table id="trend-table"></table>
+      </details>
     </section>
 
     <section class="room" aria-labelledby="room-title">
       <h2 id="room-title">단톡방 <span class="hint">최근 메시지가 위에 옵니다</span></h2>
       <ol class="chat" id="chat"></ol>
+      <button class="more" id="more" type="button" hidden></button>
     </section>
+
+    <details class="info" id="guide">
+      <summary>동물 표정은 무슨 뜻인가요?</summary>
+      <ul class="poses" id="poses"></ul>
+    </details>
+
+    <details class="info">
+      <summary>하루 호출 한도 때문에 지금은 3곳만 보여 드려요</summary>
+      <p>에어코리아 API는 하루 500번까지만 부를 수 있어요. 지금은 측정소마다 따로 부르기 때문에 3곳이 한계예요.</p>
+      <p>다음에는 서울을 한 번에 받는 "시도별 조회"로 바꿔 동네를 넓힐 계획이에요.</p>
+    </details>
+
+    <details class="info" id="collect" hidden>
+      <summary id="collect-main"></summary>
+      <p id="collect-detail"></p>
+      <p>해외에 있는 GitHub 실행기에서 부른 결과이며, 측정소의 성능이 아닙니다. 직접 계산한 값입니다.</p>
+    </details>
   </main>
 
   <footer class="foot" id="footer">출처: 한국환경공단 에어코리아</footer>
 
+  <script src="/animals.js" defer></script>
+  <script src="/chart.js" defer></script>
   <script src="/app.js" defer></script>
 </body>
 </html>

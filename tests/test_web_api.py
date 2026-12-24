@@ -293,7 +293,8 @@ def test_page_puts_message_text_as_text_only():
     assert sinks == ["pic.innerHTML = animalSvg(c.animal, c.state);", "face.innerHTML = faceSvg(card.animal, card.state);",
                      '$("forecast-face").innerHTML = faceSvg("토끼", null);',
                      'pic.innerHTML = animalSvg("곰", state);']
-    assert "innerHTML" not in (PUBLIC / "chart.js").read_text(encoding="utf-8")
+    chart = (PUBLIC / "chart.js").read_text(encoding="utf-8")
+    assert [x.strip() for x in chart.splitlines() if "innerHTML" in x] == ["face.innerHTML = faceSvg(s.animal, null);"]
 
 
 def test_web_draws_every_animal_and_state(cfg):

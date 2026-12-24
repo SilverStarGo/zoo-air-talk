@@ -86,7 +86,7 @@ def test_forecast_error_does_not_break_the_cycle(cfg):
         raise ValueError("x")
 
     store = Store(":memory:")
-    Runner(cfg, store, Dialogue(), fetch=lambda c, s, now=None: CallResult(s, now, 200, 1.0, None, []), forecast=boom).run_cycle(at(24, 12))
+    Runner(cfg, store, Dialogue(), fetch=lambda c, s, now=None: CallResult(s, now, 200, 1.0, None, []), extras=boom).run_cycle(at(24, 12))
     assert len(store.calls("종로구", at(24, 11))) == 1
 
 

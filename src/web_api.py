@@ -18,6 +18,7 @@ from src.app import (CHAT_LIMIT, FOOTER, LOOKBACK, _config_path, _recent_spans, 
 from src.config import load_config
 from src.dialogue import Dialogue
 from src.models import KST, State
+from src.predict import predictions
 from src.store import StoreConnectionError, is_postgres_url
 
 ROOT = Path(__file__).resolve().parent.parent
@@ -98,6 +99,15 @@ def tomorrow_forecast(store, as_of: datetime) -> Optional[dict]:
     return {"date": f.target_date, "grade": f.grade, "overall": f.overall, "announced_at": _iso(f.announced_at)}
 
 
+def three_hours_later(cfg, store, as_of: datetime) -> Optional[dict]:
+    """3시간 뒤 예상. city 표를 읽을 권한이 없으면 None이고, 화면은 이 칸만 숨깁니다."""
+    try:
+        return predictions(cfg, store, as_of)
+    except Exception as exc:  # noqa: BLE001  이 칸 때문에 화면 전체가 멈추지 않게
+        print(f"[api/state] 예상을 만들지 못함: {type(exc).__name__}", file=sys.stderr)
+        return None
+
+
 def stopped_notice(cfg, store, as_of: datetime) -> Optional[str]:
     """수집이 아예 멈췄을 때의 안내. 돌고 있으면 None. 잠드는 판정은 수집할 때만 하므로, 수집이 멈추면 동물이
     마지막 모습으로 남아 정상처럼 보입니다. 호출이 실패해도 기록은 남으므로 접속 실패와는 구분됩니다."""
@@ -170,6 +180,7 @@ def build_state(cfg, store, dialogue: Dialogue, as_of: datetime) -> dict:
         "as_of": _iso(as_of),
         "headline": "수집이 멈췄어요\n지금 공기를 알 수 없어요" if stopped else headline(cards),
         "cards": cards,
+        "prediction": three_hours_later(cfg, store, as_of),
         "forecast": tomorrow_forecast(store, as_of),
         "history": pm25_history(cfg, store, as_of),
         "chat": chat,

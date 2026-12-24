@@ -36,13 +36,15 @@ CREATE TABLE IF NOT EXISTS meta(
 CREATE TABLE IF NOT EXISTS forecasts(
     id INTEGER PRIMARY KEY, announced_at TEXT, target_date TEXT, grade TEXT, overall TEXT,
     UNIQUE(announced_at, target_date));
+CREATE TABLE IF NOT EXISTS city(
+    id INTEGER PRIMARY KEY, data_time TEXT UNIQUE, pm25 REAL);
 CREATE INDEX IF NOT EXISTS idx_calls_station_time ON calls(station, called_at);
 CREATE INDEX IF NOT EXISTS idx_records_station_time ON records(station, data_time);
 CREATE INDEX IF NOT EXISTS idx_findings_time ON findings(judged_at);
 CREATE INDEX IF NOT EXISTS idx_states_station ON states(station, started_at);
 CREATE INDEX IF NOT EXISTS idx_messages_time ON messages(posted_at);
 """
-TABLES = ("calls", "records", "findings", "states", "messages", "meta", "forecasts")
+TABLES = ("calls", "records", "findings", "states", "messages", "meta", "forecasts", "city")
 TIME_COLUMNS = ("called_at", "data_time", "judged_at", "started_at", "ended_at", "posted_at", "announced_at")
 POSTGRES_PREFIXES = ("postgresql://", "postgres://")
 
@@ -398,6 +400,20 @@ class Store:
             "SELECT announced_at, target_date, grade, overall FROM forecasts WHERE target_date = ? "
             "ORDER BY announced_at DESC LIMIT 1", (target_date,)).fetchone()
         return None if r is None else Forecast(_dt(r[0]), r[1], r[2], r[3])
+
+    # ---- city (서울 전체 평균 PM2.5) ----
+    def upsert_city(self, data_time: datetime, pm25: float) -> None:
+        self.conn.execute("INSERT INTO city(data_time, pm25) VALUES(?,?) "
+                          "ON CONFLICT(data_time) DO UPDATE SET pm25 = excluded.pm25", (_iso(data_time), pm25))
+        self.conn.commit()
+
+    def last_city_at(self) -> Optional[datetime]:
+        return _dt(self.conn.execute("SELECT MAX(data_time) FROM city").fetchone()[0])
+
+    def city(self, since: datetime, until: Optional[datetime] = None) -> dict[datetime, float]:
+        cond, args = self._range("data_time", since, until)
+        rows = self.conn.execute(f"SELECT data_time, pm25 FROM city WHERE {cond}", args).fetchall()
+        return {_dt(r[0]): r[1] for r in rows}
 
     # ---- findings ----
     def add_findings(self, findings: list[Finding]) -> None:

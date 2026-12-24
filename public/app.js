@@ -78,6 +78,18 @@ function renderChat(rows, cards) {
   }
 }
 
+function renderPrediction(p) {
+  $("prediction").hidden = !p; // 서울 전체 기록이 아직 없으면 칸을 숨김
+  if (!p) return;
+  const when = p.target_time ? `${Number(p.target_time.slice(11, 13))}시 예상` : "몇 시간 뒤 예상";
+  $("prediction-title").replaceChildren(when + " PM2.5 ", el("span", "hint", "참고용 · 직접 계산"));
+  $("prediction-cells").replaceChildren(...p.items.map((it) => {
+    const cell = el("span", "", it.station);
+    cell.append(it.pm25 === null ? el("span", "rest", "예상 쉬는 중") : el("b", "", it.pm25));
+    return cell;
+  }));
+}
+
 function renderForecast(f) {
   $("forecast").hidden = !f; // 내일 예보가 아직 없으면 칸을 숨김
   if (!f) return;
@@ -118,6 +130,7 @@ async function load() {
     $("headline").textContent = data.headline || "";
     renderCards(data.cards, data.as_of);
     $("animals").classList.toggle("paused", !!data.stopped_notice);
+    renderPrediction(data.prediction);
     renderForecast(data.forecast);
     renderChart(data.history);
     renderCollect(data.collect);

@@ -28,6 +28,10 @@ main { max-width: 880px; margin: 0 auto; padding: 12px; }
 .line { margin: 4px 0; font-size: .9rem; }
 .small { margin: 2px 0; font-size: .72rem; color: var(--soft); }
 
+.collect { background: var(--card); border-radius: 14px; padding: 10px 14px; margin-top: 12px; box-shadow: 0 1px 2px rgba(0,0,0,.08); }
+.collect h2 { font-size: .95rem; margin: 0 0 4px; }
+.collect-main { margin: 0 0 4px; font-size: .9rem; }
+
 .room h2 { font-size: 1rem; margin: 18px 4px 8px; }
 .hint { font-size: .72rem; font-weight: normal; color: var(--soft); }
 .chat { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; gap: 8px; }

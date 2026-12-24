@@ -14,9 +14,9 @@ import pytest
 
 from conftest import TEST_DATABASE_URL, needs_postgres
 from src.dialogue import Dialogue
-from src.models import KST, Message, Record, State
+from src.models import KST, CallResult, Message, Record, State
 from src.store import Store, StoreConnectionError
-from src.web_api import OK_CACHE, READ_URL_ENV, build_state, state_response
+from src.web_api import OK_CACHE, READ_URL_ENV, build_state, collect_stats, state_response
 
 ROOT = Path(__file__).resolve().parent.parent
 PUBLIC = ROOT / "public"
@@ -62,6 +62,43 @@ def test_build_state_chat_newest_first(cfg, store):
     assert chat[0]["who_html"] == "📢 알림"
     assert chat[1]["who"] == "🐻 곰" and "<img" in chat[1]["who_html"] and chat[1]["time"] == "15:30"
     assert chat[1]["unread"] == 1  # 강남구 토끼가 잠들어 있음
+
+
+# ---- 최근 24시간 수집 기록 ----
+def add_round(s, at, **attempts):
+    """한 회차. attempts: 측정소 → 시도별 성공 여부 (예: 종로구=[False, True])."""
+    for station, oks in attempts.items():
+        for i, ok in enumerate(oks):
+            s.add_call(CallResult(station, at + timedelta(seconds=13 * i), 200 if ok else None, 300.0,
+                                  None if ok else "타임아웃: ConnectTimeout: x", [], attempt=i + 1))
+
+
+def test_collect_stats_counts_final_result(any_store):
+    s = any_store
+    add_round(s, T - timedelta(hours=25), 종로구=[False, False])  # 24시간 밖
+    add_round(s, T - timedelta(hours=2), 종로구=[True], 강남구=[False, True], 영등포구=[False, False])
+    add_round(s, T - timedelta(hours=1), 종로구=[False, False], 강남구=[False, False], 영등포구=[False])
+    assert collect_stats(s, T) == {"total": 6, "ok": 2, "ok_pct": 33, "rounds": 2, "all_failed_rounds": 1}
+
+
+def test_collect_stats_skips_retry_whose_first_try_is_outside(store):
+    add_round(store, T - timedelta(hours=24, seconds=5), 종로구=[False, True])
+    assert collect_stats(store, T) is None
+
+
+def test_collect_is_none_without_calls(cfg, store):
+    assert build_state(cfg, store, Dialogue(ROOT / "dialogue.yaml"), T)["collect"] is None
+
+
+def test_page_survives_when_calls_is_unreadable(cfg, any_store, capsys):
+    """화면용 계정에 calls 읽기 권한이 아직 없을 때: 수집 기록만 비고 나머지는 그대로."""
+    seed(any_store)
+    any_store.conn.execute("DROP TABLE calls")
+    any_store.conn.commit()
+    data = build_state(cfg, any_store, Dialogue(ROOT / "dialogue.yaml"), T)
+    assert data["collect"] is None
+    assert data["cards"][0]["pm10"] == 40.0 and len(data["chat"]) == 2
+    assert "수집 기록을 읽지 못함" in capsys.readouterr().err
 
 
 # ---- state_response ----

@@ -44,6 +44,13 @@ function renderChat(rows) {
   }
 }
 
+function renderCollect(c) {
+  $("collect").hidden = !c; // 기록이 없거나 읽을 권한이 없으면 칸을 숨김
+  if (!c) return;
+  $("collect-main").textContent =
+    `수집 성공률 ${c.ok_pct}% (${c.total}번 중 ${c.ok}번) · 모든 측정소 실패 ${c.all_failed_rounds}회 (${c.rounds}회차 중)`;
+}
+
 async function load() {
   try {
     const res = await fetch("/api/state", { cache: "no-store" });
@@ -52,6 +59,7 @@ async function load() {
     $("title").textContent = data.service_name;
     document.title = data.service_name;
     renderCards(data.cards);
+    renderCollect(data.collect);
     renderChat(data.chat);
     $("footer").textContent = data.footer;
     const t = new Date(data.as_of);

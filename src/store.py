@@ -326,6 +326,14 @@ class Store:
             for r in rows
         ]
 
+    def call_results(self, since: datetime, until: Optional[datetime] = None) -> list[tuple[str, datetime, int, bool]]:
+        """모든 측정소의 (측정소, 호출 시각, 몇 번째 시도, 성공 여부). 화면용 계정이 읽을 수 있는 네 칸만 씁니다."""
+        cond, args = self._range("called_at", since, until)
+        rows = self.conn.execute(
+            f"SELECT station, called_at, attempt, error FROM calls WHERE {cond} ORDER BY called_at, attempt", args
+        ).fetchall()
+        return [(r["station"], _dt(r["called_at"]), r["attempt"] or 1, r["error"] is None) for r in rows]
+
     # ---- records ----
     def upsert_records(self, records: list[Record]) -> int:
         new = 0

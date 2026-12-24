@@ -46,7 +46,11 @@ function renderChart(history) {
     const li = el("li");
     const key = el("span", "key");
     key.style.background = LINE_COLOR[s.animal] || "#5c607c";
-    li.append(key, `${s.animal} · ${s.station}`);
+    const face = el("span", "head");
+    face.innerHTML = faceSvg(s.animal, null);
+    const name = el("span");
+    name.append(key, `(${s.animal})`, el("br"), s.station);
+    li.append(face, name);
     return li;
   }));
   drawPlot(history, width);

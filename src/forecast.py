@@ -18,7 +18,7 @@ from src.models import KST, Forecast
 
 log = logging.getLogger("zoo-air-talk")
 
-URL = "https://apis.data.go.kr/B552584/ArpltnInforInqireSvc/getMinuDustFrcstDspth"
+BASE_URL = "https://apis.data.go.kr/B552584/ArpltnInforInqireSvc/"
 ANNOUNCE_HOURS = (5, 11, 17, 23)
 REGION = "서울"
 
@@ -44,22 +44,26 @@ def parse_forecasts(items: list[dict]) -> list[Forecast]:
     return out
 
 
-def fetch_forecasts(cfg, day: str, http=requests) -> list[Forecast]:
-    """day(YYYY-MM-DD)에 발표된 예보. 실패하면 RuntimeError(인증키가 든 원래 오류 글은 싣지 않음)."""
-    params = {"serviceKey": get_service_key(), "returnType": "json", "numOfRows": 100, "pageNo": 1,
-              "searchDate": day, "InformCode": "PM25"}
+def request_items(cfg, operation: str, params: dict, http=requests) -> list[dict]:
+    """에어코리아 기능 하나를 불러 항목을 돌려줍니다. 실패하면 RuntimeError(인증키가 든 원래 오류 글은 싣지 않음)."""
+    params = {"serviceKey": get_service_key(), "returnType": "json", "numOfRows": 100, "pageNo": 1, **params}
     try:
-        resp = http.get(URL, params=params, timeout=cfg.api["timeout_sec"])
+        resp = http.get(BASE_URL + operation, params=params, timeout=cfg.api["timeout_sec"])
         if resp.status_code != 200:
             raise RuntimeError(f"HTTP {resp.status_code}")
         response = resp.json()["response"]
         if str(response["header"]["resultCode"]) != "00":
             raise RuntimeError(f"API 오류 {response['header']['resultCode']}")
-        return parse_forecasts(response["body"]["items"] or [])
+        return response["body"]["items"] or []
     except RuntimeError:
         raise
     except Exception as exc:  # noqa: BLE001  오류 글에 인증키가 든 주소가 있을 수 있어 종류만 남김
         raise RuntimeError(type(exc).__name__) from None
+
+
+def fetch_forecasts(cfg, day: str, http=requests) -> list[Forecast]:
+    """day(YYYY-MM-DD)에 발표된 예보."""
+    return parse_forecasts(request_items(cfg, "getMinuDustFrcstDspth", {"searchDate": day, "InformCode": "PM25"}, http))
 
 
 def update_forecast(cfg, store, now: datetime, fetch=fetch_forecasts) -> None:

@@ -43,7 +43,7 @@ class Runner:
         rng: Optional[random.Random] = None,
         sleep: Callable[[float], None] = time.sleep,
         on_new_day: Optional[Callable[[Store, datetime], None]] = None,
-        forecast: Optional[Callable[[Store, datetime], None]] = None,
+        extras: Optional[Callable[[Store, datetime], None]] = None,
     ):
         self.cfg = cfg
         self.store = store
@@ -52,7 +52,7 @@ class Runner:
         self.rng = rng or random.Random()
         self.sleep = sleep  # 다시 부르기 전에 기다리는 함수 (시험에서는 기다리지 않게 바꿈)
         self.on_new_day = on_new_day
-        self.forecast = forecast  # 공식 예보 받기 (발표용 재생과 시험에서는 없음)
+        self.extras = extras  # 서울 전체 값과 공식 예보 받기 (발표용 재생과 시험에서는 없음)
         # 변화 대사를 같은 방향으로 마지막에 올린 시각. --once로 매번 새로 시작해도 쉬는 시간이 지켜지도록 DB에도 둠
         self.last_change_posts: dict[str, dict] = self._load_change_posts()
         self.last_day = None
@@ -98,11 +98,11 @@ class Runner:
 
         posted.extend(self._group_messages(now, changed_to, findings_by_station))
         self._maybe_new_day(now)
-        if self.forecast:
+        if self.extras:
             try:
-                self.forecast(self.store, now)
-            except Exception:  # 예보 때문에 수집이 실패로 끝나지 않게
-                log.exception("예보 처리 중 오류")
+                self.extras(self.store, now)
+            except Exception:  # 덤으로 받는 값 때문에 수집이 실패로 끝나지 않게
+                log.exception("서울 전체 값·예보 처리 중 오류")
         return posted
 
     def _run_station(self, st, now):
@@ -228,8 +228,14 @@ def main(argv: Optional[list[str]] = None) -> int:
     cfg = load_config(path)
     from src import summary
     from src.forecast import update_forecast
+    from src.predict import update_city
+
+    def extras(store, now):
+        update_city(cfg, store, now)
+        update_forecast(cfg, store, now)
+
     runner = Runner(cfg, open_store(cfg), on_new_day=lambda store, now: summary.on_new_day(store, now, cfg),
-                    forecast=lambda store, now: update_forecast(cfg, store, now))
+                    extras=extras)
     if args.once:
         for m in runner.run_cycle():
             print(f"[{m.kind}] {m.station or '알림'}: {m.text}")

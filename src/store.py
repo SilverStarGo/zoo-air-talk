@@ -334,6 +334,10 @@ class Store:
         ).fetchall()
         return [(r["station"], _dt(r["called_at"]), r["attempt"] or 1, r["error"] is None) for r in rows]
 
+    def last_call_at(self) -> Optional[datetime]:
+        """마지막으로 API를 부른 시각 (성공·실패 모두). 기록이 없으면 None."""
+        return _dt(self.conn.execute("SELECT MAX(called_at) FROM calls").fetchone()[0])
+
     # ---- records ----
     def upsert_records(self, records: list[Record]) -> int:
         new = 0

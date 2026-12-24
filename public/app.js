@@ -58,6 +58,8 @@ async function load() {
     if (!res.ok) throw new Error(data.error || "HTTP " + res.status);
     $("title").textContent = data.service_name;
     document.title = data.service_name;
+    $("stopped").hidden = !data.stopped_notice;
+    $("stopped").textContent = data.stopped_notice ? "⚠️ " + data.stopped_notice : "";
     renderCards(data.cards);
     renderCollect(data.collect);
     renderChat(data.chat);

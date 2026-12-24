@@ -25,6 +25,7 @@ ROOT = Path(__file__).resolve().parent.parent
 READ_URL_ENV = "SUPABASE_READ_URL"
 OK_CACHE = "public, max-age=0, s-maxage=60, stale-while-revalidate=240"  # Vercel이 60초 동안 같은 답을 돌려줌
 COLLECT_WINDOW = timedelta(hours=24)
+STOPPED_ROUNDS = 3  # 이 회차 수만큼 호출이 없으면 수집이 멈춘 것으로 봄 (15분 간격이면 45분)
 
 
 class ReadUrlMissing(RuntimeError):
@@ -73,6 +74,19 @@ def collect_stats(store, as_of: datetime) -> Optional[dict]:
     }
 
 
+def stopped_notice(cfg, store, as_of: datetime) -> Optional[str]:
+    """수집이 아예 멈췄을 때의 안내. 돌고 있으면 None. 잠드는 판정은 수집할 때만 하므로, 수집이 멈추면 동물이
+    마지막 모습으로 남아 정상처럼 보입니다. 호출이 실패해도 기록은 남으므로 접속 실패와는 구분됩니다."""
+    try:
+        last = store.last_call_at()
+    except Exception as exc:  # noqa: BLE001  이 안내 때문에 화면 전체가 멈추지 않게
+        print(f"[api/state] 마지막 수집 시각을 읽지 못함: {type(exc).__name__}", file=sys.stderr)
+        return None
+    if last is None or as_of - last <= timedelta(minutes=STOPPED_ROUNDS * cfg.collect_interval_min):
+        return None
+    return f"수집이 멈췄어요. 마지막 수집 {last:%m-%d %H:%M}. 아래 값은 지금 공기와 다를 수 있어요."
+
+
 def build_state(cfg, store, dialogue: Dialogue, as_of: datetime) -> dict:
     """화면 한 장에 필요한 값. 단톡방은 최근 메시지가 위에 옵니다(Streamlit 화면과 같음)."""
     cards = []
@@ -102,6 +116,7 @@ def build_state(cfg, store, dialogue: Dialogue, as_of: datetime) -> dict:
         "cards": cards,
         "chat": chat,
         "collect": collect_stats(store, as_of),
+        "stopped_notice": stopped_notice(cfg, store, as_of),
         "footer": FOOTER,
     }
 

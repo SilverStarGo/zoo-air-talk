@@ -154,6 +154,27 @@ def test_cloud_rows_follow_config_order(cfg, db):
     assert [r.station for r in view.rows] == ["종로구", "강남구", "영등포구"]
 
 
+def test_cloud_view_carries_stopped_notice(cfg, db):
+    data = json.loads(state_response(lambda: Store.open_readonly(db), now=T)[2])
+    data["stopped_notice"] = "수집이 멈췄어요."
+    assert widget.cloud_view(cfg, http=FakeHttp(body=json.dumps(data).encode())).stopped == "수집이 멈췄어요."
+    del data["stopped_notice"]  # 아직 새 버전이 배포되지 않은 답
+    view = widget.cloud_view(cfg, http=FakeHttp(body=json.dumps(data).encode()))
+    assert view.stopped is None and view.notice is None
+
+
+@pytest.mark.parametrize("stopped", [None, "수집이 멈췄어요."])
+def test_window_shows_stopped_notice_only_when_stopped(cfg, stopped):
+    fake, root, made = fake_tk()
+    with mock.patch.dict(sys.modules, {"tkinter": fake}), mock.patch.object(widget, "draw_animal"), \
+            mock.patch.object(widget, "widget_view", return_value=widget.WidgetView(stopped=stopped)):
+        widget.run(cfg)
+    label = next(lb for lb in made["Label"] if "wraplength" in lb.kwargs)
+    assert label.pack.called == bool(stopped)
+    if stopped:
+        assert label.configure.call_args.kwargs["text"] == "⚠ 수집이 멈췄어요."
+
+
 @pytest.mark.parametrize("http", [
     FakeHttp(exc=requests.ConnectionError("끊김")), FakeHttp(503, b'{"error": "x"}'), FakeHttp(body=b"<html>"),
     FakeHttp(body=b'{"cards": []}'),

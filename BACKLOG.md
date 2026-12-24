@@ -50,5 +50,6 @@
 - [x] Streamlit 화면도 같은 스프라이트로 그리기: 카드 3장은 움직이는 그림, 단톡방은 작은 그림 1장, `src/pixel_web.py` (출처: 사용자 요청 2026-12-22, 완료 조건: `tests/test_pixel_web.py` 통과, 화면은 PC에서 확인)
 - [x] GitHub Actions API 접속 시험 워크플로(수동 실행만, 호출 3건) + 키 가리기 보강(모든 모양, 로그 traceback) (출처: 사용자 요청 2026-12-22, 구조 전환 검토의 첫 시험, 완료 조건: `tests/test_actions_api_check.py` 통과, 실제 실행은 머지 뒤 사용자가)
 - [x] 수집을 GitHub Actions + Supabase(PostgreSQL)로 옮길 준비: 저장소 두 DB 지원·RLS, 시상·변화 대사 기록을 DB에, calls.runner, collect.yml(수동만), tests.yml (출처: 사용자 요청 2026-12-23, 완료 조건: SQLite·PostgreSQL 시험 통과, 실제 Supabase 연결과 schedule 켜기는 사용자가)
-- [ ] 바탕화면 위젯·incident-report도 Supabase에서 읽기 (출처: 2026-12-23 작업 중 발견, 지금은 로컬 SQLite만 읽음)
+- [x] 바탕화면 위젯이 배포 화면의 `/api/state` 읽기, `--local`이면 예전처럼 내 PC의 DB (출처: 2026-12-23 작업 중 발견, 완료 조건: `tests/test_widget.py` 통과)
+- [ ] incident-report도 Supabase에서 읽기 (출처: 2026-12-23 작업 중 발견, 지금은 로컬 SQLite만 읽음)
 - [x] 수집 간격 15분(하루 288건) + 타임아웃·연결 오류만 1번 더 부르기(시도마다 calls에 attempt) (출처: 사용자 요청 2026-12-23, collect.yml 첫 실행에서 ReadTimeout·RemoteDisconnected, 완료 조건: `tests/test_retry.py`, `tests/test_interval_15.py` 통과)

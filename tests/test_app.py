@@ -116,7 +116,7 @@ def test_app_renders(tmp_path, monkeypatch):
     monkeypatch.setattr(requests.Session, "request", no_network)
     at = AppTest.from_file(APP, default_timeout=30).run()
     assert not at.exception
-    assert any("측정소 단톡방" in t.value for t in at.title)
+    assert any("숨톡" in t.value for t in at.title)
     texts = " ".join(c.value for c in at.caption)
     assert FOOTER in texts
     assert "PM10 40 · PM2.5 20 ㎍/㎥ · 등급 2" in texts

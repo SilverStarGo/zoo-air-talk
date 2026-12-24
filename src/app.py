@@ -190,6 +190,7 @@ def render() -> None:
     if is_demo:
         st.warning(DEMO_WARNING)
     st.title(cfg.service_name)
+    st.caption("측정소 동물들의 단톡방")
 
     store = open_store(cfg, demo=is_demo)  # DATABASE_URL이 있으면 PostgreSQL (발표용은 늘 로컬)
     as_of = datetime.now(KST)

@@ -1,6 +1,6 @@
 {
-  "name": "측정소 단톡방",
-  "short_name": "단톡방",
+  "name": "숨톡 - 측정소 동물들의 단톡방",
+  "short_name": "숨톡",
   "description": "에어코리아 측정소 3곳의 상태를 동물 단톡방으로 보여 줍니다.",
   "lang": "ko",
   "start_url": "/",

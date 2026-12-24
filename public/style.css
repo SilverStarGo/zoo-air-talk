@@ -12,6 +12,7 @@ body { margin: 0; background: var(--room); min-height: 100vh; }
 
 .top { padding: 14px 16px 8px; padding-top: max(14px, env(safe-area-inset-top)); background: #9bbbd4; }
 .top h1 { margin: 0; font-size: 1.25rem; }
+.tagline { margin: 2px 0 0; font-size: .85rem; }
 .updated { margin: 2px 0 0; font-size: .8rem; color: var(--soft); }
 .updated.err { color: #b42318; font-weight: bold; }
 

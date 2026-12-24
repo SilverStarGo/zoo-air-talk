@@ -13,6 +13,7 @@ from pathlib import Path
 import pytest
 
 from conftest import TEST_DATABASE_URL, needs_postgres
+from src.config import load_config
 from src.dialogue import Dialogue
 from src.models import KST, CallResult, Message, Record, State
 from src.store import Store, StoreConnectionError
@@ -212,6 +213,7 @@ def _png_size(path):
 def test_manifest_and_icons():
     m = json.loads((PUBLIC / "manifest.webmanifest").read_text(encoding="utf-8"))
     assert m["display"] == "standalone" and m["start_url"] == "/"
+    assert m["short_name"] == load_config(ROOT / "config.example.yaml").service_name  # 앱 이름 = 화면 제목
     sizes = {i["sizes"]: i["src"] for i in m["icons"]}
     for size in (192, 512):
         assert _png_size(PUBLIC / sizes[f"{size}x{size}"].lstrip("/")) == (size, size)

@@ -199,6 +199,8 @@ def test_vercel_json():
     v = json.loads((ROOT / "vercel.json").read_text(encoding="utf-8"))
     assert v["regions"] == ["icn1"]  # DB(서울)와 같은 곳에서 함수 실행
     assert v["outputDirectory"] == "public"
+    # Python 프리셋이 잡히면 src/app.py·src/main.py에서 시작점을 찾다가 실패함(PYTHON_ENTRYPOINT_NOT_FOUND) → Other로 고정
+    assert "framework" in v and v["framework"] is None
     assert "tests/**" in v["functions"]["api/**/*.py"]["excludeFiles"]
 
 

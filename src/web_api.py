@@ -9,7 +9,7 @@ from __future__ import annotations
 import json
 import os
 import sys
-from datetime import datetime
+from datetime import datetime, timedelta
 from pathlib import Path
 from typing import Callable, Optional
 
@@ -24,6 +24,7 @@ from src.store import StoreConnectionError, is_postgres_url
 ROOT = Path(__file__).resolve().parent.parent
 READ_URL_ENV = "SUPABASE_READ_URL"
 OK_CACHE = "public, max-age=0, s-maxage=60, stale-while-revalidate=240"  # Vercel이 60초 동안 같은 답을 돌려줌
+COLLECT_WINDOW = timedelta(hours=24)
 
 
 class ReadUrlMissing(RuntimeError):
@@ -42,6 +43,34 @@ def open_reader():
 
 def _iso(dt: Optional[datetime]) -> Optional[str]:
     return None if dt is None else dt.astimezone(KST).isoformat(timespec="seconds")
+
+
+def collect_stats(store, as_of: datetime) -> Optional[dict]:
+    """최근 24시간 수집 기록. 다시 불러서 성공한 것도 성공으로 셉니다. 한 회차의 1번째 시도는 호출 시각이 모두 같습니다.
+    기록이 없거나 calls 표를 읽을 권한이 없으면 None이고, 화면은 이 칸만 숨깁니다."""
+    try:
+        rows = store.call_results(as_of - COLLECT_WINDOW, as_of)
+    except Exception as exc:  # noqa: BLE001  이 칸 때문에 화면 전체가 멈추지 않게
+        print(f"[api/state] 수집 기록을 읽지 못함: {type(exc).__name__}", file=sys.stderr)
+        return None
+    rounds: dict[datetime, dict[str, bool]] = {}
+    last_round: dict[str, datetime] = {}
+    for station, called_at, attempt, ok in rows:
+        if attempt == 1:
+            last_round[station] = called_at
+        elif station not in last_round:  # 1번째 시도가 24시간 밖에 있음
+            continue
+        rounds.setdefault(last_round[station], {})[station] = ok
+    results = [ok for by_station in rounds.values() for ok in by_station.values()]
+    if not results:
+        return None
+    return {
+        "total": len(results),
+        "ok": sum(results),
+        "ok_pct": round(100 * sum(results) / len(results)),
+        "rounds": len(rounds),
+        "all_failed_rounds": sum(not any(by_station.values()) for by_station in rounds.values()),
+    }
 
 
 def build_state(cfg, store, dialogue: Dialogue, as_of: datetime) -> dict:
@@ -72,6 +101,7 @@ def build_state(cfg, store, dialogue: Dialogue, as_of: datetime) -> dict:
         "as_of": _iso(as_of),
         "cards": cards,
         "chat": chat,
+        "collect": collect_stats(store, as_of),
         "footer": FOOTER,
     }
 

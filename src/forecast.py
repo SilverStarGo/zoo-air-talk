@@ -14,7 +14,7 @@ from typing import Optional
 
 import requests
 
-from src.collector import retry_settings
+from src.collector import api_get, retry_settings
 from src.config import get_service_key
 from src.models import KST, Forecast
 
@@ -50,7 +50,7 @@ def _get(cfg, url: str, params: dict, http, retries: int, sleep):
     """응답을 못 받은 일시적인 실패(타임아웃, 연결 오류)에만 설정 api.retry_wait_sec초 뒤 retries번까지 더 부릅니다."""
     for left in range(retries, -1, -1):
         try:
-            return http.get(url, params=params, timeout=cfg.api["timeout_sec"])
+            return api_get(cfg, url, params, http)
         except (requests.exceptions.Timeout, requests.exceptions.ConnectionError):
             if not left:
                 raise

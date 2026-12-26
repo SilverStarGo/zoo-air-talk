@@ -1,6 +1,6 @@
 // PWA 서비스 워커: 화면 파일(껍데기)만 저장해 두고, 데이터(/api/)는 늘 인터넷에서 새로 받습니다.
 // 화면 파일을 바꾸면 VERSION을 올립니다(예전 저장본을 지움).
-const VERSION = "zoo-shell-v7";
+const VERSION = "zoo-shell-v8";
 const SHELL = ["/", "/index.html", "/animals.js", "/chart.js", "/app.js", "/style.css", "/manifest.webmanifest", "/icons/icon-192.png", "/icons/icon-512.png"];
 
 self.addEventListener("install", (e) => {

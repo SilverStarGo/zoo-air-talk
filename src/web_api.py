@@ -17,9 +17,10 @@ from src.app import (CHAT_LIMIT, FOOTER, LOOKBACK, _config_path, _recent_spans, 
                      animal_cards, chat_rows)
 from src.config import load_config
 from src.dialogue import Dialogue
-from src.models import KST, State
+from src.models import KST, Message, State
 from src.predict import predictions
 from src.store import StoreConnectionError, is_postgres_url
+from src.summary import AIR_AWARD, SLEEP_AWARD, SLOW_AWARD
 
 ROOT = Path(__file__).resolve().parent.parent
 READ_URL_ENV = "SUPABASE_READ_URL"
@@ -27,6 +28,7 @@ OK_CACHE = "public, max-age=0, s-maxage=60, stale-while-revalidate=240"  # Verce
 COLLECT_WINDOW = timedelta(hours=24)
 HISTORY_HOURS = 24
 FORECAST_GRADES = ("좋음", "보통", "나쁨", "매우나쁨")
+AWARDS = (AIR_AWARD, SLEEP_AWARD, SLOW_AWARD)
 STOPPED_ROUNDS = 3  # 이 회차 수만큼 호출이 없으면 수집이 멈춘 것으로 봄 (15분 간격이면 45분)
 
 
@@ -108,6 +110,21 @@ def three_hours_later(cfg, store, as_of: datetime) -> Optional[dict]:
         return None
 
 
+def yesterday_awards(cfg, messages: list[Message]) -> Optional[dict]:
+    """가장 최근에 발표한 상. 받은 동물이 없는 상은 stations가 빈 목록. 발표가 없었으면 None.
+    화면용 계정은 응답 시간과 상태 기록을 다 읽지 못하므로, 다시 계산하지 않고 발표한 글에서 읽습니다."""
+    posted = max((m.posted_at for m in messages if m.kind == "award"), default=None)
+    if posted is None:
+        return None
+    texts = [m.text for m in messages if m.kind == "award" and m.posted_at == posted]
+    items = []
+    for name in AWARDS:  # 글 모양은 summary.award_messages가 정함
+        winners, _, reason = next((t for t in texts if t.startswith(f"🏆 {name}: ")), "").partition(" - ")
+        items.append({"name": name, "reason": reason, "stations": [
+            {"station": s.name, "animal": s.animal} for s in cfg.stations if f"{s.animal}({s.name})" in winners]})
+    return {"date": f"{posted.astimezone(KST).date() - timedelta(days=1)}", "items": items}
+
+
 def stopped_notice(cfg, store, as_of: datetime) -> Optional[str]:
     """수집이 아예 멈췄을 때의 안내. 돌고 있으면 None. 잠드는 판정은 수집할 때만 하므로, 수집이 멈추면 동물이
     마지막 모습으로 남아 정상처럼 보입니다. 호출이 실패해도 기록은 남으므로 접속 실패와는 구분됩니다."""
@@ -172,7 +189,8 @@ def build_state(cfg, store, dialogue: Dialogue, as_of: datetime) -> dict:
             "time_line": _time_line(c),
         })
     spans = _recent_spans(store, as_of)
-    messages = store.messages(as_of - LOOKBACK, as_of)[-CHAT_LIMIT:]
+    recent = store.messages(as_of - LOOKBACK, as_of)
+    messages = [m for m in recent if m.kind != "award"][-CHAT_LIMIT:]  # 상은 따로 보여 줌
     chat = [dict(r, station=m.station) for m, r in zip(messages, chat_rows(cfg, messages, spans, as_of))][::-1]
     stopped = stopped_notice(cfg, store, as_of)
     return {
@@ -182,6 +200,7 @@ def build_state(cfg, store, dialogue: Dialogue, as_of: datetime) -> dict:
         "cards": cards,
         "prediction": three_hours_later(cfg, store, as_of),
         "forecast": tomorrow_forecast(store, as_of),
+        "awards": yesterday_awards(cfg, recent),
         "history": pm25_history(cfg, store, as_of),
         "chat": chat,
         "collect": collect_stats(store, as_of),

@@ -24,7 +24,17 @@
   <main>
     <p class="stopped" id="stopped" role="alert" hidden></p>
 
-    <section class="scene" id="animals" aria-label="측정소 동물 3마리"></section>
+    <section class="scene" id="animals" aria-label="측정소 동물"></section>
+
+    <section class="mine" id="mine" aria-label="내 동네" hidden>
+      <div class="mine-buttons">
+        <p class="hint" id="mine-base"></p>
+        <button type="button" id="place-add" aria-expanded="false" aria-controls="picker">＋ 동네 추가</button>
+        <button type="button" id="place-edit" aria-pressed="false">편집</button>
+      </div>
+      <p class="hint" id="mine-note"></p>
+      <div class="picker" id="picker" hidden></div>
+    </section>
 
     <details class="info prediction" id="prediction" hidden>
       <summary>
@@ -52,7 +62,7 @@
     <section class="trend" id="trend" aria-labelledby="trend-title" hidden>
       <h2 id="trend-title">최근 24시간 초미세먼지 <span class="hint">PM2.5, ㎍/㎥</span></h2>
       <ul class="legend" id="legend"></ul>
-      <div class="plot" id="plot" tabindex="0" role="group" aria-label="세 측정소의 PM2.5 선 그래프. 좌우 화살표로 시각을 옮길 수 있고, 같은 값이 아래 표에 있습니다."></div>
+      <div class="plot" id="plot" tabindex="0" role="group" aria-label="측정소의 PM2.5 선 그래프. 좌우 화살표로 시각을 옮길 수 있고, 같은 값이 아래 표에 있습니다."></div>
       <details class="as-table">
         <summary>표로 보기</summary>
         <table id="trend-table"></table>
@@ -71,9 +81,9 @@
     </details>
 
     <details class="info">
-      <summary>하루 호출 한도 때문에 지금은 3곳만 보여 드려요</summary>
-      <p>에어코리아 API는 하루 500번까지만 부를 수 있어요. 지금은 측정소마다 따로 부르기 때문에 3곳이 한계예요.</p>
-      <p>다음에는 서울을 한 번에 받는 "시도별 조회"로 바꿔 동네를 넓힐 계획이에요.</p>
+      <summary>추가한 동네에는 왜 대화가 없나요?</summary>
+      <p>측정소를 따로 부르는 조회는 하루 500번까지만 할 수 있어요. 15분마다 자세히 살피려면 종로구·강남구·영등포구 3곳이 한계예요.</p>
+      <p>서울의 다른 구는 한 시간에 한 번, 서울 전체를 한꺼번에 받아요. 마지막 값으로 동물의 표정만 정하고, 대화·그래프·예상·상은 없어요.</p>
     </details>
 
     <details class="info" id="collect" hidden>

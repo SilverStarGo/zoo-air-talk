@@ -26,7 +26,7 @@ main { padding: 0 14px; }
 .stopped { margin-bottom: 12px; padding: 11px 15px; border-radius: 16px; background: #ffe195; font-size: .92rem; font-weight: bold; }
 
 /* 이어진 언덕, 각자의 하늘: 옆 칸과 상태가 같으면 이어지고 다르면(.cut) 흰 줄로 나뉨. --i 칸 번호, --n 칸 수 */
-.scene { display: grid; grid-template-columns: repeat(var(--n, 3), 1fr); border-radius: 28px; overflow: hidden; }
+.scene { display: grid; grid-template-columns: repeat(var(--n, 3), minmax(min(112px, 100% / 3), 1fr)); border-radius: 28px; overflow: auto hidden; } /* 4마리부터 옆으로 밀어 봄 */
 .place { position: relative; overflow: hidden; height: 372px; padding: 18px 4px 0; text-align: center; background: linear-gradient(#d3d7e6, #eff0f7); color: #24304e; }
 .place.cut { box-shadow: -3px 0 0 var(--bg); }
 .place > * { position: relative; }
@@ -47,6 +47,18 @@ main { padding: 0 14px; }
 .s-stale { background: linear-gradient(#4c568f, #a3a5d2); color: #fff; }
 .s-stale .hill { background: #66739f; }
 .scene.paused { filter: grayscale(.85); }
+
+.minus { width: 30px; height: 30px; padding: 0; border: 0; border-radius: 50%; background: #d64545; color: #fff; font: inherit; font-size: 1.1rem; font-weight: 700; line-height: 1; cursor: pointer; }
+.place .minus { position: absolute; bottom: 150px; left: calc(50% - 15px); }
+.mine { margin-top: 10px; }
+.mine-buttons, .picker { display: flex; flex-wrap: wrap; gap: 6px; }
+.mine-buttons { flex-wrap: nowrap; align-items: center; }
+.mine-buttons button { flex: none; }
+#mine-base { flex: 1; margin-left: 4px; font-size: .76rem; line-height: 1.4; }
+.mine-buttons button, .picker button { min-height: 36px; padding: 0 13px; border: 0; border-radius: 999px; background: var(--tint); color: var(--ink); font: inherit; font-size: .82rem; font-weight: 600; cursor: pointer; }
+#mine-note:not(:empty) { margin: 7px 4px 0; font-size: .76rem; line-height: 1.4; }
+.picker { margin-top: 8px; max-height: 172px; overflow-y: auto; }
+.picker button { background: var(--card); font-weight: normal; }
 
 .trend { margin-top: 12px; padding: 14px 16px 4px; border-radius: 20px; background: var(--card); }
 .trend h2 { font-size: 1rem; }

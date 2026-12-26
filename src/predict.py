@@ -15,7 +15,7 @@ import requests
 
 from src.collector import parse_data_time, to_float
 from src.forecast import request_items
-from src.models import KST
+from src.models import KST, Record
 
 log = logging.getLogger("zoo-air-talk")
 
@@ -45,23 +45,41 @@ def city_mean(items: list[dict]) -> Optional[tuple[datetime, float]]:
     return (at, sum(values[at]) / len(values[at])) if len(values[at]) >= MIN_CITY else None
 
 
-def fetch_city(cfg, http=requests) -> Optional[tuple[datetime, float]]:
-    return city_mean(request_items(cfg, "getCtprvnRltmMesureDnsty", {"sidoName": "서울", "ver": cfg.api["ver"]}, http))
+def district_records(items: list[dict]) -> list[Record]:
+    """구 이름의 측정소(25곳)만. 도로변 측정소(한강대로 등)는 뺍니다."""
+    records = []
+    for it in items:
+        name = it.get("stationName") or ""
+        try:
+            at = parse_data_time(it.get("dataTime"))
+        except ValueError:
+            continue
+        if name.endswith("구"):
+            grade = to_float(it.get("khaiGrade"))
+            records.append(Record(name, at, to_float(it.get("pm10Value")), to_float(it.get("pm25Value")),
+                                  None if grade is None else int(grade), None))
+    return records
+
+
+def fetch_city(cfg, http=requests) -> list[dict]:
+    return request_items(cfg, "getCtprvnRltmMesureDnsty", {"sidoName": "서울", "ver": cfg.api["ver"]}, http)
 
 
 def update_city(cfg, store, now: datetime, fetch=fetch_city) -> None:
-    """이번 시각의 서울 평균을 아직 안 받았을 때만 불러서 저장합니다."""
+    """이번 시각의 서울 평균을 아직 안 받았을 때만 불러서, 평균과 구별 값을 저장합니다."""
     hour = now.astimezone(KST).replace(minute=0, second=0, microsecond=0)
     last = store.last_city_at()
     if last is not None and last >= hour:
         return
     try:
-        got = fetch(cfg)
+        items = fetch(cfg)
     except RuntimeError as exc:
         log.warning("서울 전체 호출 실패: %s", exc)
         return
+    got = city_mean(items)
     if got:
         store.upsert_city(*got)
+    store.upsert_districts(district_records(items))
 
 
 def predict(at: datetime, own: dict[datetime, Optional[float]], city: dict[datetime, float]) -> Optional[int]:

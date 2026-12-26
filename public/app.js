@@ -12,7 +12,15 @@ const POSES = [
   ["STALE", "쿨쿨", "새 측정값이 한동안 안 왔어요"],
   ["LATENCY", "졸린 눈", "답이 평소보다 느려요"],
 ];
+const PLACES_KEY = "zoo-places"; // 이 기기에만 저장: 뺀 기본 측정소(hidden)와 더한 구(added)
 let chatOpen = false;
+let editing = false;
+let last = null; // 마지막으로 받은 내용
+let places = { hidden: [], added: [] };
+try {
+  const saved = JSON.parse(localStorage.getItem(PLACES_KEY));
+  if (Array.isArray(saved?.hidden) && Array.isArray(saved?.added)) places = saved;
+} catch { /* 저장을 못 쓰는 브라우저에서는 기본 3곳 */ }
 const $ = (id) => document.getElementById(id);
 
 function el(tag, cls, text) {
@@ -29,8 +37,70 @@ function measuredAt(c, asOf) {
   return day + c.data_time.slice(11, 16);
 }
 
+function changePlaces(key, station, on) {
+  places[key] = places[key].filter((s) => s !== station).concat(on ? station : []);
+  try { localStorage.setItem(PLACES_KEY, JSON.stringify(places)); } catch { /* 저장하지 못해도 지금 화면에는 반영 */ }
+  draw(last);
+}
+
+function minus(station, onclick) {
+  const b = el("button", "minus", "−");
+  b.type = "button";
+  b.setAttribute("aria-label", station + " 빼기");
+  b.onclick = onclick;
+  return b;
+}
+
+// 언덕 아래 한 줄: 추가, 편집
+function renderPlaces(cards, shown, districts) {
+  $("mine").hidden = false;
+  $("mine-base").replaceChildren(`기본 ${cards.length}곳`, el("br"), cards.map((c) => c.station).join(" · "));
+  const open = $("place-add").getAttribute("aria-expanded") === "true";
+  $("mine-note").textContent = editing && shown.length === 1 ? "동물은 한 마리 이상 있어야 해요."
+    : open || shown.some((c) => districts.includes(c)) ? "추가한 동네는 한 시간에 한 번 받은 값이에요. 호출 한도 때문에 대화·그래프·예상은 기본 3곳에만 있어요." : "";
+  const pick = (label, onclick) => {
+    const b = el("button", "", label);
+    b.type = "button";
+    b.onclick = onclick;
+    return b;
+  };
+  const rest = [
+    ...cards.filter((c) => !shown.includes(c)).map((c) => pick(`${c.station} (기본)`, () => changePlaces("hidden", c.station, false))),
+    ...districts.filter((d) => !shown.includes(d)).map((d) => pick(d.station, () => { changePlaces("added", d.station, true); $("animals").scrollLeft = 1e6; })),
+  ];
+  $("picker").hidden = !open;
+  $("picker").replaceChildren(...(rest.length ? rest : [el("p", "hint", "더할 수 있는 동네가 없어요")]));
+}
+
+$("place-add").onclick = () => {
+  $("place-add").setAttribute("aria-expanded", $("place-add").getAttribute("aria-expanded") !== "true");
+  draw(last);
+};
+$("place-edit").onclick = () => {
+  editing = !editing;
+  $("place-edit").setAttribute("aria-pressed", editing);
+  $("place-edit").textContent = editing ? "완료" : "편집";
+  draw(last);
+};
+
+// 동물을 더하거나 뺐을 때의 제목. 규칙은 src/web_api.py의 headline과 같고, 한 상태가 3곳 이상이면 수로 적음
+function headlineFor(cards, words) {
+  const states = Object.keys(words).filter((s) => cards.some((c) => c.state === s)); // 우선순위 순서
+  if (!states.length) return "동물들의 소식을\n기다리고 있어요";
+  const who = (state) => {
+    const names = cards.filter((c) => c.state === state).map((c) => c.station);
+    if (names.length > 2) return `${names.length}곳은`;
+    const text = names.join("·");
+    return text + ((text.charCodeAt(text.length - 1) - 0xac00) % 28 ? "은" : "는");
+  };
+  const [first, second] = states;
+  if (cards.length > 1 && cards.every((c) => c.state === first)) return `${cards.length}곳 모두\n${words[first][1]}`;
+  return second ? `${who(first)} ${words[first][0]}\n${who(second)} ${words[second][1]}` : `${who(first)}\n${words[first][1]}`;
+}
+
 function renderCards(cards, asOf) {
   const box = $("animals");
+  const left = box.scrollLeft;
   box.replaceChildren();
   box.style.setProperty("--n", cards.length);
   cards.forEach((c, i) => {
@@ -45,8 +115,10 @@ function renderCards(cards, asOf) {
       el("p", "pm", c.pm25 ?? "-"), el("p", "meta", "PM2.5"),
       el("p", "meta", `PM10 ${c.pm10 ?? "-"}`), el("p", "meta", `등급 ${GRADE[c.khai_grade] ?? "-"}`),
       el("p", "meta", measuredAt(c, asOf) + (c.state === "STALE" ? " 멈춤" : " 측정")), pic);
+    if (editing && cards.length > 1) place.append(minus(c.station, () => (last.cards.includes(c) ? changePlaces("hidden", c.station, true) : changePlaces("added", c.station, false))));
     box.append(place);
   });
+  box.scrollLeft = left; // 1분마다 다시 그려도 보던 자리 유지
 }
 
 function renderChat(rows, cards) {
@@ -54,6 +126,7 @@ function renderChat(rows, cards) {
   box.replaceChildren();
   if (!rows.length) {
     box.append(el("li", "empty", "아직 메시지가 없어요"));
+    $("more").hidden = true;
     return;
   }
   $("more").hidden = chatOpen || rows.length <= CHAT_FIRST;
@@ -79,8 +152,8 @@ function renderChat(rows, cards) {
 }
 
 function renderPrediction(p) {
-  $("prediction").hidden = !p; // 서울 전체 기록이 아직 없으면 칸을 숨김
-  if (!p) return;
+  $("prediction").hidden = !p?.items.length; // 서울 전체 기록이 없거나 기본 3곳을 모두 빼면 칸을 숨김
+  if (!p?.items.length) return;
   const when = p.target_time ? `${Number(p.target_time.slice(11, 13))}시 예상` : "몇 시간 뒤 예상";
   $("prediction-title").replaceChildren(when + " PM2.5 ", el("span", "hint", "참고용 · 직접 계산"));
   $("prediction-cells").replaceChildren(...p.items.map((it) => {
@@ -146,6 +219,21 @@ function renderCollect(c) {
   $("collect-detail").textContent = `${c.total}번 중 ${c.ok}번 성공 · 모든 측정소 실패 ${c.all_failed_rounds}회 (${c.rounds}회차 중)`;
 }
 
+function draw(data) {
+  const districts = data.districts || [];
+  const chosen = [...data.cards.filter((c) => !places.hidden.includes(c.station)),
+    ...places.added.map((name) => districts.find((d) => d.station === name)).filter(Boolean)];
+  const shown = chosen.length ? chosen : data.cards;
+  const mine = (x) => shown.some((c) => c.station === x.station);
+  const same = shown.length === data.cards.length && data.cards.every(mine);
+  $("headline").textContent = (same || !data.headline_words ? data.headline : headlineFor(shown, data.headline_words)) || "";
+  renderCards(shown, data.as_of);
+  renderPlaces(data.cards, shown, districts);
+  renderPrediction(data.prediction && { ...data.prediction, items: data.prediction.items.filter(mine) });
+  renderChart(data.history && { ...data.history, series: data.history.series.filter(mine) });
+  renderChat(data.chat.filter((r) => !r.station || mine(r)), shown);
+}
+
 async function load() {
   try {
     const res = await fetch("/api/state", { cache: "no-store" });
@@ -155,15 +243,12 @@ async function load() {
     document.title = data.service_name;
     $("stopped").hidden = !data.stopped_notice;
     $("stopped").textContent = data.stopped_notice ? "⚠️ " + data.stopped_notice : "";
-    $("headline").textContent = data.headline || "";
-    renderCards(data.cards, data.as_of);
+    last = data;
+    draw(data);
     $("animals").classList.toggle("paused", !!data.stopped_notice);
-    renderPrediction(data.prediction);
     renderForecast(data.forecast);
     renderAwards(data.awards);
-    renderChart(data.history);
     renderCollect(data.collect);
-    renderChat(data.chat, data.cards);
     $("footer").textContent = data.footer;
     const t = new Date(data.as_of);
     $("updated").textContent = "마지막 확인 " + t.toLocaleTimeString("ko-KR", { hour: "2-digit", minute: "2-digit" });

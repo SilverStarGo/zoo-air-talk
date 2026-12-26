@@ -4,7 +4,7 @@ from datetime import datetime, timedelta
 import pytest
 
 from src.models import KST, Record
-from src.predict import MIN_CITY, city_mean, predict, update_city
+from src.predict import MIN_CITY, city_mean, district_records, predict, update_city
 from src.web_api import three_hours_later
 
 T = datetime(2026, 12, 24, 16, 0, tzinfo=KST)
@@ -27,13 +27,24 @@ def test_update_city_once_an_hour(cfg, any_store):
 
     def fetch(_):
         calls.append(1)
-        return (T, 20.0)
+        return items(30, "20") + [{"stationName": "송파구", "dataTime": "2026-12-24 16:00", "pm25Value": "20", "khaiGrade": "2"}]
 
     for minute in (7, 22, 37, 52):
         update_city(cfg, any_store, T + timedelta(minutes=minute), fetch)
     assert len(calls) == 1 and any_store.city(T) == {T: 20.0}
+    assert any_store.districts() == [Record("송파구", T, None, 20.0, 2)]
     update_city(cfg, any_store, T + HOUR, fetch)  # 새 시각이면 다시
     assert len(calls) == 2
+
+
+def test_district_records_keep_only_gu_and_overwrite(any_store):
+    def it(name, value, when="2026-12-24 16:00", grade="3"):
+        return {"stationName": name, "dataTime": when, "pm25Value": value, "khaiGrade": grade}
+
+    any_store.upsert_districts(district_records([it("송파구", "55"), it("한강대로", "70"), it("성북구", "-", grade=None), it("중구", "1", None)]))
+    assert any_store.districts() == [Record("성북구", T, None, None, None), Record("송파구", T, None, 55.0, 3)]
+    any_store.upsert_districts(district_records([it("송파구", "40", "2026-12-24 17:00", "2")]))
+    assert any_store.districts()[1] == Record("송파구", T + HOUR, None, 40.0, 2)
 
 
 def test_update_city_failure_is_quiet(cfg, any_store, caplog):
@@ -41,7 +52,7 @@ def test_update_city_failure_is_quiet(cfg, any_store, caplog):
         raise RuntimeError("ConnectTimeout")
 
     update_city(cfg, any_store, T, fail)
-    update_city(cfg, any_store, T, lambda _: None)  # 값이 있는 측정소가 적음
+    update_city(cfg, any_store, T, lambda _: items(3))  # 값이 있는 측정소가 적음
     assert any_store.last_city_at() is None and "서울 전체 호출 실패" in caplog.text
 
 

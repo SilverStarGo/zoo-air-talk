@@ -38,13 +38,15 @@ CREATE TABLE IF NOT EXISTS forecasts(
     UNIQUE(announced_at, target_date));
 CREATE TABLE IF NOT EXISTS city(
     id INTEGER PRIMARY KEY, data_time TEXT UNIQUE, pm25 REAL);
+CREATE TABLE IF NOT EXISTS districts(
+    id INTEGER PRIMARY KEY, station TEXT UNIQUE, data_time TEXT, pm10 REAL, pm25 REAL, khai_grade INTEGER);
 CREATE INDEX IF NOT EXISTS idx_calls_station_time ON calls(station, called_at);
 CREATE INDEX IF NOT EXISTS idx_records_station_time ON records(station, data_time);
 CREATE INDEX IF NOT EXISTS idx_findings_time ON findings(judged_at);
 CREATE INDEX IF NOT EXISTS idx_states_station ON states(station, started_at);
 CREATE INDEX IF NOT EXISTS idx_messages_time ON messages(posted_at);
 """
-TABLES = ("calls", "records", "findings", "states", "messages", "meta", "forecasts", "city")
+TABLES = ("calls", "records", "findings", "states", "messages", "meta", "forecasts", "city", "districts")
 TIME_COLUMNS = ("called_at", "data_time", "judged_at", "started_at", "ended_at", "posted_at", "announced_at")
 POSTGRES_PREFIXES = ("postgresql://", "postgres://")
 
@@ -414,6 +416,20 @@ class Store:
         cond, args = self._range("data_time", since, until)
         rows = self.conn.execute(f"SELECT data_time, pm25 FROM city WHERE {cond}", args).fetchall()
         return {_dt(r[0]): r[1] for r in rows}
+
+    # ---- districts (서울 구별 마지막 값) ----
+    def upsert_districts(self, records: list[Record]) -> None:
+        """구마다 마지막 값 한 줄만 둡니다."""
+        self.conn.executemany(
+            "INSERT INTO districts(station, data_time, pm10, pm25, khai_grade) VALUES(?,?,?,?,?) "
+            "ON CONFLICT(station) DO UPDATE SET data_time = excluded.data_time, pm10 = excluded.pm10, "
+            "pm25 = excluded.pm25, khai_grade = excluded.khai_grade",
+            [(r.station, _iso(r.data_time), r.pm10, r.pm25, r.khai_grade) for r in records])
+        self.conn.commit()
+
+    def districts(self) -> list[Record]:
+        rows = self.conn.execute("SELECT station, data_time, pm10, pm25, khai_grade FROM districts").fetchall()
+        return sorted((Record(r[0], _dt(r[1]), r[2], r[3], r[4], None) for r in rows), key=lambda r: r.station)
 
     # ---- findings ----
     def add_findings(self, findings: list[Finding]) -> None:

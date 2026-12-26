@@ -68,22 +68,27 @@ main { padding: 0 14px; }
 .legend .key { margin-right: 4px; }
 .head { flex: none; width: 32px; height: 32px; border-radius: 12px; background: var(--tint); overflow: hidden; }
 .head svg { display: block; }
-.awards-fixed { position: fixed; z-index: 5; top: calc(12px + env(safe-area-inset-top)); right: max(14px, calc(50% - 306px)); width: min(320px, calc(100% - 28px)); pointer-events: none; }
-.awards-fixed button { display: block; margin-left: auto; border: 0; border-radius: 999px; height: 42px; padding: 0 10px; background: rgb(214 216 240 / .35); -webkit-backdrop-filter: blur(3px); backdrop-filter: blur(3px); color: var(--ink); font: inherit; font-size: 1.35rem; line-height: 1; cursor: pointer; pointer-events: auto; }
+.ranking-fixed { position: fixed; z-index: 5; top: calc(12px + env(safe-area-inset-top)); right: max(14px, calc(50% - 306px)); width: min(320px, calc(100% - 28px)); pointer-events: none; }
+.ranking-fixed button { display: block; margin-left: auto; border: 0; border-radius: 999px; height: 42px; padding: 0 10px; background: rgb(214 216 240 / .35); -webkit-backdrop-filter: blur(3px); backdrop-filter: blur(3px); color: var(--ink); font: inherit; font-size: 1.35rem; line-height: 1; cursor: pointer; pointer-events: auto; }
 .open button { background: rgb(214 216 240 / .95); }
 @media (hover: hover) { /* 마우스가 있을 때만. 휴대폰은 누른 뒤에도 커진 채로 남을 수 있음 */
-  .awards-fixed button:hover { background: rgb(214 216 240 / .95); transform: scale(1.18); }
+  .ranking-fixed button:hover { background: rgb(214 216 240 / .95); transform: scale(1.18); }
 }
 .open button { padding: 0 14px; font-size: .82rem; font-weight: 600; }
-.awards-box { display: grid; grid-template-rows: 0fr; margin-top: 8px; visibility: hidden; border-radius: 18px; background: rgb(255 255 255 / .92); backdrop-filter: blur(6px); box-shadow: 0 6px 24px rgb(45 46 71 / .18); }
-.open .awards-box { grid-template-rows: 1fr; visibility: visible; pointer-events: auto; }
-.awards-box > div { min-height: 0; overflow: hidden; padding: 0 16px; }
-.awards-box p { padding: 10px 0 8px; }
-.awards { list-style: none; margin: 0; padding: 0; font-size: .84rem; }
-.awards li { display: grid; grid-template-columns: auto 1fr; align-items: center; gap: 0 12px; padding: 8px 0; border-top: 1px solid var(--tint); }
-.awards .hint { grid-column: 1 / -1; line-height: 1.4; }
-.winners { display: flex; flex-wrap: wrap; justify-content: flex-end; gap: 4px 12px; }
-.winner { display: flex; align-items: center; gap: 6px; }
+.ranking-box { display: grid; grid-template-rows: 0fr; margin-top: 8px; visibility: hidden; border-radius: 18px; background: rgb(255 255 255 / .92); backdrop-filter: blur(6px); box-shadow: 0 6px 24px rgb(45 46 71 / .18); }
+.open .ranking-box { grid-template-rows: 1fr; visibility: visible; pointer-events: auto; }
+.ranking-box > div { min-height: 0; max-height: calc(100dvh - 90px); overflow: hidden auto; padding: 0 16px; }
+.ranking-box h2 { margin: 0; padding-top: 12px; font-size: .95rem; }
+.ranking-box p { padding: 2px 0 8px; }
+.ranking { list-style: none; margin: 0; padding: 0; font-size: .84rem; }
+.ranking li { display: grid; grid-template-columns: 2.2em auto 1fr auto; align-items: center; gap: 0 10px; padding: 5px 0; border-top: 1px solid var(--tint); }
+.ranking li > b:first-child { text-align: center; }
+.ranking .medal { font-size: 1.5rem; line-height: 1; }
+.ranking li.mine-rank { margin: 0 -16px; padding: 5px 16px; background: var(--tint); }
+.quiet { display: grid; gap: 2px; border-top: 1px solid var(--tint); font-size: .8rem; }
+.quiet:empty { display: none; }
+.quiet-one { display: flex; align-items: center; gap: 10px; padding-top: 4px; }
+.ranking-box .quiet { padding: 9px 0 12px; }
 @keyframes pop { from { opacity: 0; transform: scale(.7); } }
 .plot { position: relative; height: 172px; touch-action: pan-y; border-radius: 8px; }
 .plot svg { display: block; }
@@ -141,11 +146,11 @@ main { padding: 0 14px; }
 .foot { padding: 16px 22px 26px; padding-bottom: max(26px, env(safe-area-inset-bottom)); font-size: .75rem; line-height: 1.5; color: var(--soft); }
 
 @media (prefers-reduced-motion: no-preference) {
-  .awards-fixed button { transition: transform .2s cubic-bezier(.3, 1.6, .5, 1), background .2s; }
-  .awards-box { transition: grid-template-rows .3s, visibility .3s; }
-  .open .awards li { animation: pop .45s cubic-bezier(.3, 1.6, .5, 1) backwards; }
-  .open .awards li:nth-child(2) { animation-delay: .12s; }
-  .open .awards li:nth-child(3) { animation-delay: .24s; }
+  .ranking-fixed button { transition: transform .2s cubic-bezier(.3, 1.6, .5, 1), background .2s; }
+  .ranking-box { transition: grid-template-rows .3s, visibility .3s; }
+  .open .ranking li { animation: pop .45s cubic-bezier(.3, 1.6, .5, 1) backwards; }
+  .open .ranking li:nth-child(2) { animation-delay: .06s; }
+  .open .ranking li:nth-child(3) { animation-delay: .12s; }
   .hop { animation: hop 1.1s ease-in-out infinite; }
   .breathe { animation: breathe 3.2s ease-in-out infinite; transform-origin: 60px 112px; }
   .sway { animation: sway 4s ease-in-out infinite; }

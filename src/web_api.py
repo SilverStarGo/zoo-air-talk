@@ -17,11 +17,10 @@ from src.app import (CHAT_LIMIT, FOOTER, LOOKBACK, STATE_LABEL, _config_path, _r
                      animal_cards, chat_rows)
 from src.config import load_config
 from src.dialogue import Dialogue
-from src.models import KST, Message, State
+from src.models import KST, Record, State
 from src.predict import predictions
 from src.state import decide
 from src.store import StoreConnectionError, is_postgres_url
-from src.summary import AIR_AWARD, SLEEP_AWARD, SLOW_AWARD
 
 ROOT = Path(__file__).resolve().parent.parent
 READ_URL_ENV = "SUPABASE_READ_URL"
@@ -34,7 +33,6 @@ DISTRICT_ANIMALS = dict(zip(
     ("강남구", "강동구", "강북구", "강서구", "관악구", "광진구", "구로구", "금천구", "노원구", "도봉구", "동대문구", "동작구", "마포구",
      "서대문구", "서초구", "성동구", "성북구", "송파구", "양천구", "영등포구", "용산구", "은평구", "종로구", "중구", "중랑구"),
     ("고양이", "강아지", "판다", "코알라", "돼지", "호랑이") * 5))
-AWARDS = (AIR_AWARD, SLEEP_AWARD, SLOW_AWARD)
 STOPPED_ROUNDS = 3  # 이 회차 수만큼 호출이 없으면 수집이 멈춘 것으로 봄 (15분 간격이면 45분)
 
 
@@ -116,17 +114,20 @@ def three_hours_later(cfg, store, as_of: datetime) -> Optional[dict]:
         return None
 
 
-def district_cards(cfg, store, dialogue: Dialogue, as_of: datetime) -> Optional[list[dict]]:
-    """화면에서 더할 수 있는 서울의 다른 구. 마지막 값 하나로 상태를 정하므로 응답 지연은 없습니다.
-    표를 읽을 권한이 없으면 None이고, 화면에서는 고를 수 없습니다."""
+def read_districts(store) -> Optional[list[Record]]:
+    """서울 25개 구의 마지막 값. 표를 읽을 권한이 없으면 None이고, 화면에서는 다른 구와 순위를 볼 수 없습니다."""
     try:
-        records = store.districts()
+        return [r for r in store.districts() if r.station in DISTRICT_ANIMALS]
     except Exception as exc:  # noqa: BLE001  이 칸 때문에 화면 전체가 멈추지 않게
         print(f"[api/state] 구별 값을 읽지 못함: {type(exc).__name__}", file=sys.stderr)
         return None
+
+
+def district_cards(cfg, records: list[Record], dialogue: Dialogue, as_of: datetime) -> list[dict]:
+    """화면에서 더할 수 있는 서울의 다른 구. 마지막 값 하나로 상태를 정하므로 응답 지연은 없습니다."""
     cards = []
     for r in records:
-        if r.station not in DISTRICT_ANIMALS or r.station in {s.name for s in cfg.stations}:
+        if r.station in {s.name for s in cfg.stations}:
             continue
         if as_of - r.data_time > timedelta(minutes=cfg.thresholds.stale_after_min):
             state = State.STALE
@@ -138,19 +139,26 @@ def district_cards(cfg, store, dialogue: Dialogue, as_of: datetime) -> Optional[
     return cards
 
 
-def yesterday_awards(cfg, messages: list[Message]) -> Optional[dict]:
-    """가장 최근에 발표한 상. 받은 동물이 없는 상은 stations가 빈 목록. 발표가 없었으면 None.
-    화면용 계정은 응답 시간과 상태 기록을 다 읽지 못하므로, 다시 계산하지 않고 발표한 글에서 읽습니다."""
-    posted = max((m.posted_at for m in messages if m.kind == "award"), default=None)
-    if posted is None:
+def air_ranking(cfg, records: list[Record], cards: list[dict], as_of: datetime) -> Optional[dict]:
+    """지금 공기 순위와 지금 조용한 곳. cards는 기본 3곳과 다른 구를 합친 것입니다.
+    같은 시각끼리 견주도록 서울 전체를 한꺼번에 받은 값(records)만 씁니다. PM2.5가 같으면 PM10이 낮은 순입니다."""
+    if not records:
         return None
-    texts = [m.text for m in messages if m.kind == "award" and m.posted_at == posted]
-    items = []
-    for name in AWARDS:  # 글 모양은 summary.award_messages가 정함
-        winners, _, reason = next((t for t in texts if t.startswith(f"🏆 {name}: ")), "").partition(" - ")
-        items.append({"name": name, "reason": reason, "stations": [
-            {"station": s.name, "animal": s.animal} for s in cfg.stations if f"{s.animal}({s.name})" in winners]})
-    return {"date": f"{posted.astimezone(KST).date() - timedelta(days=1)}", "items": items}
+    at = max(r.data_time for r in records)
+    fresh = as_of - at <= timedelta(minutes=cfg.thresholds.stale_after_min)
+    base = {s.name for s in cfg.stations}
+    quiet = [c for c in cards if c["state"] in (State.STALE.name, State.MISSING.name)
+             and (fresh or c["station"] in base)]  # 서울 전체 값을 못 받은 것을 다른 구 탓으로 적지 않음
+    names = {c["station"] for c in quiet}
+    animals = {c["station"]: c["animal"] for c in cards}
+    order = {r.station: (r.pm25, float("inf") if r.pm10 is None else r.pm10) for r in records
+             if fresh and r.data_time == at and r.pm25 is not None and r.station not in names}
+    return {
+        "time": _iso(at),
+        "items": [{"rank": 1 + sum(v < order[s] for v in order.values()), "station": s, "animal": animals[s],
+                   "pm25": order[s][0]} for s in sorted(order, key=lambda s: (order[s], s))],
+        "quiet": [{"station": c["station"], "animal": c["animal"], "why": HEADLINE[c["state"]][1]} for c in quiet],
+    }
 
 
 def stopped_notice(cfg, store, as_of: datetime) -> Optional[str]:
@@ -217,20 +225,21 @@ def build_state(cfg, store, dialogue: Dialogue, as_of: datetime) -> dict:
             "time_line": _time_line(c),
         })
     spans = _recent_spans(store, as_of)
-    recent = store.messages(as_of - LOOKBACK, as_of)
-    messages = [m for m in recent if m.kind != "award"][-CHAT_LIMIT:]  # 상은 따로 보여 줌
+    messages = [m for m in store.messages(as_of - LOOKBACK, as_of) if m.kind != "award"][-CHAT_LIMIT:]  # 상은 화면에 없음
     chat = [dict(r, station=m.station) for m, r in zip(messages, chat_rows(cfg, messages, spans, as_of))][::-1]
     stopped = stopped_notice(cfg, store, as_of)
+    records = read_districts(store)
+    districts = None if records is None else district_cards(cfg, records, dialogue, as_of)
     return {
         "service_name": cfg.service_name,
         "as_of": _iso(as_of),
         "headline": "수집이 멈췄어요\n지금 공기를 알 수 없어요" if stopped else headline(cards),
         "headline_words": None if stopped else HEADLINE,  # 동물을 더하거나 뺀 화면은 제목을 app.js가 만듦
         "cards": cards,
-        "districts": district_cards(cfg, store, dialogue, as_of),
+        "districts": districts,
         "prediction": three_hours_later(cfg, store, as_of),
         "forecast": tomorrow_forecast(store, as_of),
-        "awards": yesterday_awards(cfg, recent),
+        "ranking": air_ranking(cfg, records, cards + districts, as_of) if records else None,
         "history": pm25_history(cfg, store, as_of),
         "chat": chat,
         "collect": collect_stats(store, as_of),

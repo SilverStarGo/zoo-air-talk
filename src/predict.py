@@ -1,6 +1,6 @@
 """3시간 뒤 PM2.5 예상 (직접 계산한 참고용 값). 측정소의 지난 기록과 서울 전체 평균만 쓰는 간단한 계산식입니다.
 
-- 서울 전체 값은 "시도별 실시간 측정정보 조회"로 한 시간에 한 번 받습니다. 접속에 실패하면 2번까지 더 부르고, 그래도 안 되면 다음 바퀴에 다시 해 봅니다.
+- 서울 전체 값은 "시도별 실시간 측정정보 조회"로 한 시간에 한두 번(25개 구가 다 올라올 때까지) 받습니다. 접속에 실패하면 2번까지 더 부르고, 그래도 안 되면 다음 바퀴에 다시 해 봅니다.
 - 식은 서울 열린데이터광장(OA-23044)의 2025-12~2026-11 기록으로 만들었습니다. 같은 방식으로 직전 1년 치를 써서 만든 식을
   2024년과 2026년 1~11월로 채점했을 때 평균 오차가 약 4로, "3시간 뒤에도 지금과 같다"보다 약 10% 작았습니다.
 - 갑자기 나빠지는 순간은 대부분 맞히지 못하므로 경고에는 쓰지 않습니다. 재료가 하나라도 없으면 예상하지 않습니다.
@@ -69,10 +69,10 @@ def fetch_city(cfg, http=requests, sleep=time.sleep) -> list[dict]:
 
 
 def update_city(cfg, store, now: datetime, fetch=fetch_city) -> None:
-    """이번 시각의 서울 평균을 아직 안 받았을 때만 불러서, 평균과 구별 값을 저장합니다."""
+    """이번 시각의 값을 다 받을 때까지만 불러서, 평균과 구별 값을 저장합니다. 늦게 올리는 구가 있으면 다음 바퀴에 또 부릅니다."""
     hour = now.astimezone(KST).replace(minute=0, second=0, microsecond=0)
     last = store.last_city_at()
-    if last is not None and last >= hour:
+    if last is not None and last >= hour and all(r.data_time >= hour for r in store.districts()):
         return
     try:
         items = fetch(cfg)

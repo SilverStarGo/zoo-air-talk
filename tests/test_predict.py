@@ -2,9 +2,10 @@
 from datetime import datetime, timedelta
 
 import pytest
+import requests
 
 from src.models import KST, Record
-from src.predict import MIN_CITY, city_mean, district_records, predict, update_city
+from src.predict import MIN_CITY, city_mean, district_records, fetch_city, predict, update_city
 from src.web_api import three_hours_later
 
 T = datetime(2026, 12, 24, 16, 0, tzinfo=KST)
@@ -20,6 +21,34 @@ def test_city_mean():
     assert city_mean(items(MIN_CITY - 1)) is None and city_mean([]) is None
     assert city_mean(items(30, "50", "2026-12-24 15:00") + items(30)) == (T, 10.0)  # 최근 시각만
     assert city_mean(items(30, when="2026-12-24 24:00"))[0] == datetime(2026, 12, 25, tzinfo=KST)
+
+
+@pytest.mark.parametrize("failures, status, calls, ok", [
+    (0, 200, 1, True), (2, 200, 3, True), (3, 200, 3, False), (0, 500, 1, False)])  # HTTP 오류는 다시 부르지 않음
+def test_fetch_city_retries_only_connection_failures(cfg, monkeypatch, failures, status, calls, ok):
+    monkeypatch.setenv("AIRKOREA_SERVICE_KEY", "TestSecretKey123")
+    cfg.api["retry_wait_sec"] = 3
+    made, waits = [], []
+
+    class Http:
+        status_code = status
+
+        def get(self, url, params, timeout):
+            made.append(url)
+            if len(made) <= failures:
+                raise requests.exceptions.ConnectTimeout("serviceKey=TestSecretKey123")
+            return self
+
+        def json(self):
+            return {"response": {"header": {"resultCode": "00"}, "body": {"items": items(1)}}}
+
+    if ok:
+        assert fetch_city(cfg, Http(), waits.append) == items(1)
+    else:
+        with pytest.raises(RuntimeError) as err:
+            fetch_city(cfg, Http(), waits.append)
+        assert "TestSecretKey123" not in str(err.value)
+    assert len(made) == calls and waits == [3] * (calls - 1)
 
 
 def test_update_city_once_an_hour(cfg, any_store):

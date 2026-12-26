@@ -8,11 +8,13 @@ from __future__ import annotations
 
 import logging
 import re
+import time
 from datetime import datetime, timedelta
 from typing import Optional
 
 import requests
 
+from src.collector import retry_settings
 from src.config import get_service_key
 from src.models import KST, Forecast
 
@@ -44,11 +46,22 @@ def parse_forecasts(items: list[dict]) -> list[Forecast]:
     return out
 
 
-def request_items(cfg, operation: str, params: dict, http=requests) -> list[dict]:
+def _get(cfg, url: str, params: dict, http, retries: int, sleep):
+    """응답을 못 받은 일시적인 실패(타임아웃, 연결 오류)에만 설정 api.retry_wait_sec초 뒤 retries번까지 더 부릅니다."""
+    for left in range(retries, -1, -1):
+        try:
+            return http.get(url, params=params, timeout=cfg.api["timeout_sec"])
+        except (requests.exceptions.Timeout, requests.exceptions.ConnectionError):
+            if not left:
+                raise
+        sleep(retry_settings(cfg)[1])
+
+
+def request_items(cfg, operation: str, params: dict, http=requests, retries: int = 0, sleep=time.sleep) -> list[dict]:
     """에어코리아 기능 하나를 불러 항목을 돌려줍니다. 실패하면 RuntimeError(인증키가 든 원래 오류 글은 싣지 않음)."""
     params = {"serviceKey": get_service_key(), "returnType": "json", "numOfRows": 100, "pageNo": 1, **params}
     try:
-        resp = http.get(BASE_URL + operation, params=params, timeout=cfg.api["timeout_sec"])
+        resp = _get(cfg, BASE_URL + operation, params, http, retries, sleep)
         if resp.status_code != 200:
             raise RuntimeError(f"HTTP {resp.status_code}")
         response = resp.json()["response"]

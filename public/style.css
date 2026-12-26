@@ -58,7 +58,10 @@ main { padding: 0 14px; }
 .head svg { display: block; }
 .awards-fixed { position: fixed; z-index: 5; top: calc(12px + env(safe-area-inset-top)); right: max(14px, calc(50% - 306px)); width: min(320px, calc(100% - 28px)); pointer-events: none; }
 .awards-fixed button { display: block; margin-left: auto; border: 0; border-radius: 999px; height: 42px; padding: 0 10px; background: rgb(214 216 240 / .35); -webkit-backdrop-filter: blur(3px); backdrop-filter: blur(3px); color: var(--ink); font: inherit; font-size: 1.35rem; line-height: 1; cursor: pointer; pointer-events: auto; }
-.awards-fixed button:hover, .open button { background: rgb(214 216 240 / .95); }
+.open button { background: rgb(214 216 240 / .95); }
+@media (hover: hover) { /* 마우스가 있을 때만. 휴대폰은 누른 뒤에도 커진 채로 남을 수 있음 */
+  .awards-fixed button:hover { background: rgb(214 216 240 / .95); transform: scale(1.18); }
+}
 .open button { padding: 0 14px; font-size: .82rem; font-weight: 600; }
 .awards-box { display: grid; grid-template-rows: 0fr; margin-top: 8px; visibility: hidden; border-radius: 18px; background: rgb(255 255 255 / .92); backdrop-filter: blur(6px); box-shadow: 0 6px 24px rgb(45 46 71 / .18); }
 .open .awards-box { grid-template-rows: 1fr; visibility: visible; pointer-events: auto; }
@@ -126,6 +129,7 @@ main { padding: 0 14px; }
 .foot { padding: 16px 22px 26px; padding-bottom: max(26px, env(safe-area-inset-bottom)); font-size: .75rem; line-height: 1.5; color: var(--soft); }
 
 @media (prefers-reduced-motion: no-preference) {
+  .awards-fixed button { transition: transform .2s cubic-bezier(.3, 1.6, .5, 1), background .2s; }
   .awards-box { transition: grid-template-rows .3s, visibility .3s; }
   .open .awards li { animation: pop .45s cubic-bezier(.3, 1.6, .5, 1) backwards; }
   .open .awards li:nth-child(2) { animation-delay: .12s; }

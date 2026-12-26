@@ -17,6 +17,7 @@ from src.config import load_config
 from src.dialogue import Dialogue
 from src.models import KST, CallResult, Message, Record, State
 from src.store import Store, StoreConnectionError
+from src.summary import AIR_AWARD, SLEEP_AWARD, SLOW_AWARD, Award, award_messages
 from src.web_api import OK_CACHE, READ_URL_ENV, build_state, collect_stats, headline, pm25_history, state_response, stopped_notice
 
 ROOT = Path(__file__).resolve().parent.parent
@@ -53,6 +54,31 @@ def test_build_state_cards(cfg, store):
     assert rabbit["state"] == "STALE" and rabbit["pm25"] is None
     assert fox["state"] is None and fox["status_line"] == "아직 소식이 없어요"
     json.dumps(data, ensure_ascii=False)  # 그대로 JSON이 됨
+
+
+def test_awards_have_their_own_panel_instead_of_chat(cfg, store):
+    def state():
+        return build_state(cfg, store, Dialogue(ROOT / "dialogue.yaml"), T)
+
+    def announce(at, *awards):
+        for m in award_messages(list(awards), cfg, at):
+            store.add_message(m)
+
+    assert state()["awards"] is None  # 아직 발표한 상이 없음
+    today = T.replace(hour=0, minute=7)
+    announce(today - timedelta(days=1), Award(AIR_AWARD, ["종로구"], 1.0), Award(SLOW_AWARD, ["종로구"], 1.0))
+    announce(today, Award(AIR_AWARD, ["강남구", "영등포구"], 33.44, note="직접 계산한 값"),
+             Award(SLEEP_AWARD, ["종로구"], 90.0), Award(SLOW_AWARD, ["영등포구"], 1135.0, note="측정소의 성능이 아닙니다"))
+    data = state()
+    air, sleep, slow = data["awards"]["items"]
+    assert data["awards"]["date"] == "2026-12-22"  # 가장 최근 발표의 전날
+    assert air["name"] == AIR_AWARD and [s["animal"] for s in air["stations"]] == ["토끼", "여우"]  # 동점
+    assert air["reason"] == "초미세먼지 평균 33.4㎍/㎥ (직접 계산한 값)"
+    assert [s["station"] for s in slow["stations"]] == ["영등포구"] and "측정소의 성능이 아닙니다" in slow["reason"]
+    assert [s["animal"] for s in sleep["stations"]] == ["곰"] and sleep["reason"] == "갱신 정지 90분"
+    assert [r["kind"] for r in data["chat"]] == ["system", "normal"]  # 단톡방에는 상이 없음
+    announce(today + timedelta(minutes=1))  # 받을 동물이 없는 날
+    assert [i["stations"] for i in state()["awards"]["items"]] == [[], [], []]
 
 
 def test_build_state_chat_newest_first(cfg, store):
@@ -292,6 +318,7 @@ def test_page_puts_message_text_as_text_only():
     sinks = [line.strip() for line in js.splitlines() if "innerHTML =" in line]
     assert sinks == ["pic.innerHTML = animalSvg(c.animal, c.state);", "face.innerHTML = faceSvg(card.animal, card.state);",
                      '$("forecast-face").innerHTML = faceSvg("토끼", null);',
+                     "face.innerHTML = faceSvg(s.animal, null);",
                      'pic.innerHTML = animalSvg("곰", state);']
     chart = (PUBLIC / "chart.js").read_text(encoding="utf-8")
     assert [x.strip() for x in chart.splitlines() if "innerHTML" in x] == ["face.innerHTML = faceSvg(s.animal, null);"]

@@ -99,6 +99,34 @@ function renderForecast(f) {
   $("forecast-overall").textContent = f.overall;
 }
 
+function renderAwards(a) {
+  $("awards").hidden = !a; // 아직 발표한 상이 없으면 칸을 숨김
+  if (!a || $("awards-list").dataset.shown === JSON.stringify(a)) return; // 같은 내용이면 그대로 둠(펴지는 움직임이 1분마다 되풀이되지 않게)
+  $("awards-list").dataset.shown = JSON.stringify(a);
+  $("awards-date").textContent = `${a.date.slice(5)} 하루 기록`;
+  $("awards-list").replaceChildren(...a.items.map((it) => {
+    const li = el("li");
+    li.append(el("b", "", "🏆 " + it.name));
+    const winners = el("span", "winners");
+    for (const s of it.stations) {
+      const who = el("span", "winner");
+      const face = el("span", "head");
+      face.innerHTML = faceSvg(s.animal, null);
+      who.append(face, `${s.animal} · ${s.station}`);
+      winners.append(who);
+    }
+    li.append(winners, el("span", "hint", it.stations.length ? it.reason : "받은 동물이 없어요"));
+    return li;
+  }));
+}
+
+$("awards-button").onclick = () => { // 누를 때마다 펴고 접음
+  const open = $("awards").classList.toggle("open");
+  $("awards-button").setAttribute("aria-expanded", open);
+  $("awards-button").textContent = open ? "순위 닫기" : "🏆";
+  $("awards-button").setAttribute("aria-label", open ? "순위 닫기" : "순위 확인하기"); // 아이콘만 있을 때 화면 낭독기가 읽을 이름
+};
+
 function renderPoses() {
   $("poses").replaceChildren(...POSES.map(([state, name, meaning]) => {
     const li = el("li");
@@ -132,6 +160,7 @@ async function load() {
     $("animals").classList.toggle("paused", !!data.stopped_notice);
     renderPrediction(data.prediction);
     renderForecast(data.forecast);
+    renderAwards(data.awards);
     renderChart(data.history);
     renderCollect(data.collect);
     renderChat(data.chat, data.cards);

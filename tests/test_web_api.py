@@ -18,7 +18,7 @@ from src.dialogue import Dialogue
 from src.models import KST, CallResult, Message, Record, State
 from src.store import Store, StoreConnectionError
 from src.summary import AIR_AWARD, SLEEP_AWARD, SLOW_AWARD, Award, award_messages
-from src.web_api import OK_CACHE, READ_URL_ENV, build_state, collect_stats, headline, pm25_history, state_response, stopped_notice
+from src.web_api import DISTRICT_ANIMALS, OK_CACHE, READ_URL_ENV, build_state, collect_stats, headline, pm25_history, state_response, stopped_notice
 
 ROOT = Path(__file__).resolve().parent.parent
 PUBLIC = ROOT / "public"
@@ -107,6 +107,20 @@ def test_headline_particle_and_every_state():
     assert headline([{"station": "수원", "state": "STALE"}, {"station": "종로구", "state": "AIR_OK"}]).startswith("수원은 ")
     for state in State:
         assert headline([{"station": "종로구", "state": state.name}])
+
+
+def test_district_cards(cfg, store, capsys):
+    dialogue = Dialogue(ROOT / "dialogue.yaml")
+    old = T - timedelta(minutes=cfg.thresholds.stale_after_min + 1)
+    store.upsert_districts([Record("송파구", T, 80.0, 55.0, 3), Record("강남구", T, 80.0, 58.0, 3), Record("마포구", T, 20.0, 10.0, 2),
+                            Record("성북구", T, 80.0, None, 2), Record("중구", old, 20.0, 10.0, 1)])
+    cards = {c["station"]: c for c in build_state(cfg, store, dialogue, T)["districts"]}
+    assert {n: c["state"] for n, c in cards.items()} == {  # 이미 동물이 있는 강남구는 빠짐
+        "송파구": "AIR_BAD", "마포구": "AIR_OK", "성북구": "MISSING", "중구": "STALE"}
+    assert cards["송파구"]["pm25"] == 55.0 and cards["송파구"]["state_label"] == "공기 나쁨"
+    store.conn.execute("DROP TABLE districts")
+    assert build_state(cfg, store, dialogue, T)["districts"] is None
+    assert "구별 값을 읽지 못함" in capsys.readouterr().err
 
 
 def test_headline_when_collection_stopped(cfg, store):
@@ -326,8 +340,9 @@ def test_page_puts_message_text_as_text_only():
 
 def test_web_draws_every_animal_and_state(cfg):
     js, css, app, chart = ((PUBLIC / f).read_text(encoding="utf-8") for f in ("animals.js", "style.css", "app.js", "chart.js"))
-    for st in cfg.stations:
-        assert f"  {st.animal}: {{ body:" in js
+    assert len(DISTRICT_ANIMALS) == 25
+    for animal in {st.animal for st in cfg.stations} | set(DISTRICT_ANIMALS.values()):
+        assert f"  {animal}: {{ body:" in js
     for state in State:
         assert f".s-{state.name.lower()} {{" in css
         assert f'["{state.name}", ' in app  # 표정 안내

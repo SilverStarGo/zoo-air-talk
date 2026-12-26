@@ -25,6 +25,8 @@ jobs:
     env:
       AIRKOREA_SERVICE_KEY: ${{ secrets.AIRKOREA_SERVICE_KEY }}
       DATABASE_URL: ${{ secrets.SUPABASE_DB_URL }}
+      # 서울 중간 다리(api/airkorea.py). 이 줄을 지우면 실행기가 에어코리아를 직접 부릅니다.
+      AIRKOREA_RELAY_URL: https://zoo-air-talk.vercel.app/api/airkorea
     steps:
       - uses: actions/checkout@v7
         with:

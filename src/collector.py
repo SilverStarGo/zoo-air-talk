@@ -145,6 +145,25 @@ def current_runner() -> str:
     return mask_secret(text)[:RUNNER_MAX] if text else "local"
 
 
+RELAY_ENV = "AIRKOREA_RELAY_URL"
+
+
+def api_get(cfg: Config, url: str, params: dict, http=requests):
+    """에어코리아를 한 번 부릅니다. 환경변수 AIRKOREA_RELAY_URL이 있으면 서울 중간 다리(api/airkorea.py)를 거칩니다.
+    이때 인증키는 주소에 넣지 않고 헤더로 보내고, 다리가 접속하지 못한 것은 직접 부를 때와 같은 예외로 바꿉니다."""
+    timeout, relay = cfg.api["timeout_sec"], os.environ.get(RELAY_ENV)
+    if not relay:
+        return http.get(url, params=params, timeout=timeout)
+    rest = {k: v for k, v in params.items() if k != "serviceKey"}
+    resp = http.get(relay, params={"operation": url.rsplit("/", 1)[1], **rest}, timeout=timeout,
+                    headers={"X-Service-Key": params["serviceKey"]}, allow_redirects=False)
+    error = resp.headers.get("X-Relay-Error")
+    if error:
+        kind = requests.exceptions.ConnectTimeout if error == "timeout" else requests.exceptions.ConnectionError
+        raise kind("서울 중간 다리에서 에어코리아 접속 실패")
+    return resp
+
+
 def fetch_station(cfg: Config, station: str, http=requests, now: Optional[datetime] = None) -> CallResult:
     """측정소 하나의 실시간 측정정보를 한 번 부릅니다. 실패해도 예외 없이 CallResult.error에 이유를 적습니다."""
     called_at = now or datetime.now(KST)
@@ -170,12 +189,14 @@ def fetch_station(cfg: Config, station: str, http=requests, now: Optional[dateti
     }
     start = time.perf_counter()
     try:
-        resp = http.get(api["base_url"], params=params, timeout=api["timeout_sec"])
+        resp = api_get(cfg, api["base_url"], params, http)
     except Exception as exc:  # 연결 오류·타임아웃 등 무엇이든 기록만 남김
         elapsed = (time.perf_counter() - start) * 1000
         kind = "타임아웃" if isinstance(exc, requests.exceptions.Timeout) else "연결 오류"
         return fail(None, elapsed, f"{kind}: {type(exc).__name__}: {exc}", key)
     elapsed = (time.perf_counter() - start) * 1000
+    # 중간 다리를 거쳤으면 다리를 오간 시간을 빼고 에어코리아가 답한 시간만
+    elapsed = float(getattr(resp, "headers", {}).get("X-Upstream-Ms", elapsed))
 
     status = resp.status_code
     if status != 200:

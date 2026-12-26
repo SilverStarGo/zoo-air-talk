@@ -50,7 +50,8 @@ def test_collect_trigger_and_safe():
     assert wf["concurrency"] == {"group": "collect", "cancel-in-progress": False}
     env = wf["jobs"]["collect"]["env"]
     assert env == {"AIRKOREA_SERVICE_KEY": "${{ secrets.AIRKOREA_SERVICE_KEY }}",
-                   "DATABASE_URL": "${{ secrets.SUPABASE_DB_URL }}"}
+                   "DATABASE_URL": "${{ secrets.SUPABASE_DB_URL }}",
+                   "AIRKOREA_RELAY_URL": "https://zoo-air-talk.vercel.app/api/airkorea"}
     text = (WF_DIR / "collect.yml").read_text(encoding="utf-8")
     assert "upload-artifact" not in text and "git push" not in text
 

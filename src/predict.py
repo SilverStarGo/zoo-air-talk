@@ -1,6 +1,6 @@
 """3시간 뒤 PM2.5 예상 (직접 계산한 참고용 값). 측정소의 지난 기록과 서울 전체 평균만 쓰는 간단한 계산식입니다.
 
-- 서울 전체 값은 "시도별 실시간 측정정보 조회"로 한 시간에 한 번 받습니다. 실패하면 다음 바퀴에 다시 해 봅니다.
+- 서울 전체 값은 "시도별 실시간 측정정보 조회"로 한 시간에 한 번 받습니다. 접속에 실패하면 2번까지 더 부르고, 그래도 안 되면 다음 바퀴에 다시 해 봅니다.
 - 식은 서울 열린데이터광장(OA-23044)의 2025-12~2026-11 기록으로 만들었습니다. 같은 방식으로 직전 1년 치를 써서 만든 식을
   2024년과 2026년 1~11월로 채점했을 때 평균 오차가 약 4로, "3시간 뒤에도 지금과 같다"보다 약 10% 작았습니다.
 - 갑자기 나빠지는 순간은 대부분 맞히지 못하므로 경고에는 쓰지 않습니다. 재료가 하나라도 없으면 예상하지 않습니다.
@@ -8,6 +8,7 @@
 from __future__ import annotations
 
 import logging
+import time
 from datetime import datetime, timedelta
 from typing import Optional
 
@@ -21,6 +22,7 @@ log = logging.getLogger("zoo-air-talk")
 
 AHEAD = timedelta(hours=3)
 MAX_AGE = timedelta(hours=2)   # 재료가 이보다 오래되면 예상 시각이 다 되어 보여 주지 않음
+CITY_RETRIES = 2               # 접속 실패 때 더 부르는 횟수. 내내 실패해도 하루 96 × 3 = 288건(한도 500건)
 MIN_CITY = 25                  # 서울 평균을 낼 때 필요한 측정소 수 (모두 약 40곳)
 MIN_DAY = 18                   # 하루 평균을 낼 때 필요한 시간 수 (24시간 중)
 # 3시간 동안의 변화 = 상수 + 아래 재료 × 무게
@@ -61,8 +63,9 @@ def district_records(items: list[dict]) -> list[Record]:
     return records
 
 
-def fetch_city(cfg, http=requests) -> list[dict]:
-    return request_items(cfg, "getCtprvnRltmMesureDnsty", {"sidoName": "서울", "ver": cfg.api["ver"]}, http)
+def fetch_city(cfg, http=requests, sleep=time.sleep) -> list[dict]:
+    return request_items(cfg, "getCtprvnRltmMesureDnsty", {"sidoName": "서울", "ver": cfg.api["ver"]}, http,
+                         retries=CITY_RETRIES, sleep=sleep)
 
 
 def update_city(cfg, store, now: datetime, fetch=fetch_city) -> None:

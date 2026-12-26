@@ -17,7 +17,7 @@ from src.config import load_config
 from src.dialogue import Dialogue
 from src.models import KST, CallResult, Message, Record, State
 from src.store import Store, StoreConnectionError
-from src.summary import AIR_AWARD, SLEEP_AWARD, SLOW_AWARD, Award, award_messages
+from src.summary import AIR_AWARD, Award, award_messages
 from src.web_api import DISTRICT_ANIMALS, OK_CACHE, READ_URL_ENV, build_state, collect_stats, headline, pm25_history, state_response, stopped_notice
 
 ROOT = Path(__file__).resolve().parent.parent
@@ -56,29 +56,30 @@ def test_build_state_cards(cfg, store):
     json.dumps(data, ensure_ascii=False)  # 그대로 JSON이 됨
 
 
-def test_awards_have_their_own_panel_instead_of_chat(cfg, store):
-    def state():
-        return build_state(cfg, store, Dialogue(ROOT / "dialogue.yaml"), T)
+def test_awards_are_not_in_chat(cfg, store):
+    for m in award_messages([Award(AIR_AWARD, ["종로구"], 1.0)], cfg, T.replace(hour=0, minute=7)):
+        store.add_message(m)
+    data = build_state(cfg, store, Dialogue(ROOT / "dialogue.yaml"), T)
+    assert "award" not in {r["kind"] for r in data["chat"]}
 
-    def announce(at, *awards):
-        for m in award_messages(list(awards), cfg, at):
-            store.add_message(m)
 
-    assert state()["awards"] is None  # 아직 발표한 상이 없음
-    today = T.replace(hour=0, minute=7)
-    announce(today - timedelta(days=1), Award(AIR_AWARD, ["종로구"], 1.0), Award(SLOW_AWARD, ["종로구"], 1.0))
-    announce(today, Award(AIR_AWARD, ["강남구", "영등포구"], 33.44, note="직접 계산한 값"),
-             Award(SLEEP_AWARD, ["종로구"], 90.0), Award(SLOW_AWARD, ["영등포구"], 1135.0, note="측정소의 성능이 아닙니다"))
-    data = state()
-    air, sleep, slow = data["awards"]["items"]
-    assert data["awards"]["date"] == "2026-12-22"  # 가장 최근 발표의 전날
-    assert air["name"] == AIR_AWARD and [s["animal"] for s in air["stations"]] == ["토끼", "여우"]  # 동점
-    assert air["reason"] == "초미세먼지 평균 33.4㎍/㎥ (직접 계산한 값)"
-    assert [s["station"] for s in slow["stations"]] == ["영등포구"] and "측정소의 성능이 아닙니다" in slow["reason"]
-    assert [s["animal"] for s in sleep["stations"]] == ["곰"] and sleep["reason"] == "갱신 정지 90분"
-    assert [r["kind"] for r in data["chat"]] == ["system", "normal"]  # 단톡방에는 상이 없음
-    announce(today + timedelta(minutes=1))  # 받을 동물이 없는 날
-    assert [i["stations"] for i in state()["awards"]["items"]] == [[], [], []]
+def test_air_ranking(cfg, store):
+    def ranking(as_of=T):
+        return build_state(cfg, store, Dialogue(ROOT / "dialogue.yaml"), as_of)["ranking"]
+
+    assert ranking() is None  # 서울 전체 값이 아직 없음
+    old = T - timedelta(hours=1)
+    store.upsert_districts([
+        Record("종로구", T, 30.0, 9.0, 1), Record("송파구", T, 20.0, 9.0, 1), Record("마포구", T, 20.0, 9.0, 1),
+        Record("중구", T, 5.0, 12.0, 1), Record("노원구", old, 1.0, 1.0, 1), Record("성북구", T, 20.0, None, 2)])
+    r = ranking()
+    # PM2.5가 같으면 PM10이 낮은 순, 둘 다 같으면 같은 순위. 앞 시각의 값(노원구)과 빈 값(성북구)은 견주지 않음
+    assert [(i["rank"], i["station"], i["pm25"]) for i in r["items"]] == [
+        (1, "마포구", 9.0), (1, "송파구", 9.0), (3, "종로구", 9.0), (4, "중구", 12.0)]
+    assert {i["station"]: i["animal"] for i in r["items"]}["종로구"] == "곰" and r["time"] == T.isoformat()
+    assert [(q["station"], q["why"]) for q in r["quiet"]] == [("강남구", "소식이 끊겼어요"), ("성북구", "값이 비었어요")]
+    late = ranking(T + timedelta(minutes=cfg.thresholds.stale_after_min + 1))
+    assert late["items"] == [] and {q["station"] for q in late["quiet"]} <= {s.name for s in cfg.stations}
 
 
 def test_build_state_chat_newest_first(cfg, store):
@@ -332,7 +333,7 @@ def test_page_puts_message_text_as_text_only():
     sinks = [line.strip() for line in js.splitlines() if "innerHTML =" in line]
     assert sinks == ["pic.innerHTML = animalSvg(c.animal, c.state);", "face.innerHTML = faceSvg(card.animal, card.state);",
                      '$("forecast-face").innerHTML = faceSvg("토끼", null);',
-                     "face.innerHTML = faceSvg(s.animal, null);",
+                     "face.innerHTML = faceSvg(it.animal, null);", "face.innerHTML = crySvg(q.animal);",
                      'pic.innerHTML = animalSvg("곰", state);']
     chart = (PUBLIC / "chart.js").read_text(encoding="utf-8")
     assert [x.strip() for x in chart.splitlines() if "innerHTML" in x] == ["face.innerHTML = faceSvg(s.animal, null);"]

@@ -172,32 +172,39 @@ function renderForecast(f) {
   $("forecast-overall").textContent = f.overall;
 }
 
-function renderAwards(a) {
-  $("awards").hidden = !a; // 아직 발표한 상이 없으면 칸을 숨김
-  if (!a || $("awards-list").dataset.shown === JSON.stringify(a)) return; // 같은 내용이면 그대로 둠(펴지는 움직임이 1분마다 되풀이되지 않게)
-  $("awards-list").dataset.shown = JSON.stringify(a);
-  $("awards-date").textContent = `${a.date.slice(5)} 하루 기록`;
-  $("awards-list").replaceChildren(...a.items.map((it) => {
-    const li = el("li");
-    li.append(el("b", "", "🏆 " + it.name));
-    const winners = el("span", "winners");
-    for (const s of it.stations) {
-      const who = el("span", "winner");
-      const face = el("span", "head");
-      face.innerHTML = faceSvg(s.animal, null);
-      who.append(face, `${s.animal} · ${s.station}`);
-      winners.append(who);
-    }
-    li.append(winners, el("span", "hint", it.stations.length ? it.reason : "받은 동물이 없어요"));
+// 5위까지. 언덕에 있는 동물은 색으로 표시
+function renderRanking(r, mine) {
+  $("ranking").hidden = !r; // 서울 전체 값이 아직 없으면 칸을 숨김
+  if (!r) return;
+  const rows = r.items.filter((it) => it.rank <= 5);
+  const key = JSON.stringify([r.time, rows, r.quiet]);
+  if ($("ranking-list").dataset.shown === key) return; // 같은 내용이면 그대로 둠(펴지는 움직임이 1분마다 되풀이되지 않게)
+  $("ranking-list").dataset.shown = key;
+  $("ranking-note").textContent = rows.length ? `${r.time.slice(11, 13)}시 측정 · 서울 ${r.items.length}개 구 · PM2.5 낮은 순(같으면 PM10)` : "지금은 순위를 낼 새 값이 없어요";
+  $("ranking-list").replaceChildren(...rows.map((it) => {
+    const li = el("li", mine(it) ? "mine-rank" : "");
+    const face = el("span", "head");
+    face.innerHTML = faceSvg(it.animal, null);
+    const rank = el("b", it.rank <= 3 ? "medal" : "", ["🥇", "🥈", "🥉"][it.rank - 1] || it.rank);
+    rank.setAttribute("role", "img");
+    rank.setAttribute("aria-label", `${it.rank}위`); // 화면 낭독기가 읽을 말
+    li.append(rank, face, `${it.station} ${it.animal}`, el("b", "", it.pm25));
     return li;
+  }));
+  $("ranking-quiet").replaceChildren(...(r.quiet.length ? [el("b", "", "지금 조용한 곳")] : []), ...r.quiet.map((q) => {
+    const line = el("span", "quiet-one");
+    const face = el("span", "head");
+    face.innerHTML = crySvg(q.animal);
+    line.append(face, `${q.station} ${q.animal} · ${q.why}`);
+    return line;
   }));
 }
 
-$("awards-button").onclick = () => { // 누를 때마다 펴고 접음
-  const open = $("awards").classList.toggle("open");
-  $("awards-button").setAttribute("aria-expanded", open);
-  $("awards-button").textContent = open ? "순위 닫기" : "🏆";
-  $("awards-button").setAttribute("aria-label", open ? "순위 닫기" : "순위 확인하기"); // 아이콘만 있을 때 화면 낭독기가 읽을 이름
+$("ranking-button").onclick = () => { // 누를 때마다 펴고 접음
+  const open = $("ranking").classList.toggle("open");
+  $("ranking-button").setAttribute("aria-expanded", open);
+  $("ranking-button").textContent = open ? "순위 닫기" : "🏆";
+  $("ranking-button").setAttribute("aria-label", open ? "순위 닫기" : "순위 확인하기"); // 아이콘만 있을 때 화면 낭독기가 읽을 이름
 };
 
 function renderPoses() {
@@ -231,6 +238,7 @@ function draw(data) {
   renderPlaces(data.cards, shown, districts);
   renderPrediction(data.prediction && { ...data.prediction, items: data.prediction.items.filter(mine) });
   renderChart(data.history && { ...data.history, series: data.history.series.filter(mine) });
+  renderRanking(data.ranking, mine);
   renderChat(data.chat.filter((r) => !r.station || mine(r)), shown);
 }
 
@@ -247,7 +255,6 @@ async function load() {
     draw(data);
     $("animals").classList.toggle("paused", !!data.stopped_notice);
     renderForecast(data.forecast);
-    renderAwards(data.awards);
     renderCollect(data.collect);
     $("footer").textContent = data.footer;
     const t = new Date(data.as_of);

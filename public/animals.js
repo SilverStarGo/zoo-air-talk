@@ -120,3 +120,9 @@ function faceSvg(animal, state) {
   if (!ANIMALS[animal]) return "";
   return `<svg viewBox="22 ${animal === "토끼" ? 4 : 14} 76 76" aria-hidden="true">${head(animal, state)}</svg>`;
 }
+
+// 우는 얼굴: 시무룩한 얼굴에 눈물 줄기와 방울
+function crySvg(animal) {
+  const tears = `<g fill="#5db4f0"><path d="M45 53h6v13a3 3 0 0 1-6 0Z M69 53h6v13a3 3 0 0 1-6 0Z"/><path d="M36 62q5 7 0 10-5-3 0-10Z M84 62q5 7 0 10-5-3 0-10Z"/></g>`;
+  return faceSvg(animal, "MISSING").replace("</svg>", tears + "</svg>");
+}

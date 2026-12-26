@@ -54,9 +54,9 @@
       <p>한국환경공단 에어코리아가 발표한 전국 예보 글을 그대로 옮겼습니다. 등급은 서울 전체의 하루 평균 예보이며, 동네마다 다를 수 있습니다.</p>
     </details>
 
-    <section class="awards-fixed" id="awards" aria-label="전날의 상" hidden>
-      <button type="button" id="awards-button" aria-expanded="false" aria-controls="awards-box" aria-label="순위 확인하기">🏆</button>
-      <div class="awards-box" id="awards-box"><div><p class="hint" id="awards-date"></p><ul class="awards" id="awards-list"></ul></div></div>
+    <section class="ranking-fixed" id="ranking" aria-label="지금 공기 순위" hidden>
+      <button type="button" id="ranking-button" aria-expanded="false" aria-controls="ranking-box" aria-label="순위 확인하기">🏆</button>
+      <div class="ranking-box" id="ranking-box"><div><h2>지금 공기 순위</h2><p class="hint" id="ranking-note"></p><ol class="ranking" id="ranking-list"></ol><p class="quiet" id="ranking-quiet"></p></div></div>
     </section>
 
     <section class="trend" id="trend" aria-labelledby="trend-title" hidden>
@@ -83,7 +83,7 @@
     <details class="info">
       <summary>추가한 동네에는 왜 대화가 없나요?</summary>
       <p>측정소를 따로 부르는 조회는 하루 500번까지만 할 수 있어요. 15분마다 자세히 살피려면 종로구·강남구·영등포구 3곳이 한계예요.</p>
-      <p>서울의 다른 구는 한 시간에 한 번, 서울 전체를 한꺼번에 받아요. 마지막 값으로 동물의 표정만 정하고, 대화·그래프·예상·상은 없어요.</p>
+      <p>서울의 다른 구는 한 시간에 한 번, 서울 전체를 한꺼번에 받아요. 마지막 값으로 동물의 표정과 순위만 정하고, 대화·그래프·예상은 없어요.</p>
     </details>
 
     <details class="info" id="collect" hidden>

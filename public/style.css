@@ -57,7 +57,7 @@ main { padding: 0 14px; }
 #mine-base { flex: 1; margin-left: 4px; font-size: .76rem; line-height: 1.4; }
 .mine-buttons button, .picker button { min-height: 36px; padding: 0 13px; border: 0; border-radius: 999px; background: var(--tint); color: var(--ink); font: inherit; font-size: .82rem; font-weight: 600; cursor: pointer; }
 #mine-note:not(:empty) { margin: 7px 4px 0; font-size: .76rem; line-height: 1.4; }
-.picker { margin-top: 8px; max-height: 172px; overflow-y: auto; }
+.picker { margin: 3px -5px 0; padding: 5px; max-height: 180px; overflow-y: auto; } /* 안쪽 여백: 커진 버튼이 잘리지 않게 */
 .picker button { background: var(--card); font-weight: normal; }
 .toast { position: fixed; z-index: 6; left: 50%; bottom: calc(24px + env(safe-area-inset-bottom)); width: max-content; max-width: calc(100% - 28px); margin: 0; padding: 12px 18px; border-radius: 18px; background: rgb(45 46 71 / .94); color: #fff; font-size: .86rem; line-height: 1.45; text-align: center; transform: translateX(-50%); visibility: hidden; opacity: 0; pointer-events: none; transition: opacity .2s, visibility .2s; }
 .toast.on { visibility: visible; opacity: 1; }
@@ -75,6 +75,9 @@ main { padding: 0 14px; }
 .open button { background: rgb(214 216 240 / .95); }
 @media (hover: hover) { /* 마우스가 있을 때만. 휴대폰은 누른 뒤에도 커진 채로 남을 수 있음 */
   .ranking-fixed button:hover { background: rgb(214 216 240 / .95); transform: scale(1.18); }
+  .minus:hover { transform: scale(1.18); }
+  .mine-buttons button:hover, .picker button:hover { position: relative; z-index: 1; transform: scale(1.1); }
+  .more:hover { transform: scale(1.03); } /* 화면 폭만큼 넓어 조금만 */
 }
 .open button { padding: 0 14px; font-size: .82rem; font-weight: 600; }
 .ranking-box { display: grid; grid-template-rows: 0fr; margin-top: 8px; visibility: hidden; border-radius: 18px; background: rgb(255 255 255 / .92); backdrop-filter: blur(6px); box-shadow: 0 6px 24px rgb(45 46 71 / .18); }
@@ -147,7 +150,7 @@ main { padding: 0 14px; }
 .foot { padding: 16px 22px 26px; padding-bottom: max(26px, env(safe-area-inset-bottom)); font-size: .75rem; line-height: 1.5; color: var(--soft); }
 
 @media (prefers-reduced-motion: no-preference) {
-  .ranking-fixed button { transition: transform .2s cubic-bezier(.3, 1.6, .5, 1), background .2s; }
+  button { transition: transform .2s cubic-bezier(.3, 1.6, .5, 1), background .2s; }
   .ranking-box { transition: grid-template-rows .3s, visibility .3s; }
   .open .ranking li { animation: pop .45s cubic-bezier(.3, 1.6, .5, 1) backwards; }
   .open .ranking li:nth-child(2) { animation-delay: .06s; }

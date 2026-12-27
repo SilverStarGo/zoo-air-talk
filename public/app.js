@@ -84,7 +84,9 @@ function renderPlaces(cards, shown, districts) {
 }
 
 $("place-add").onclick = () => {
-  $("place-add").setAttribute("aria-expanded", $("place-add").getAttribute("aria-expanded") !== "true");
+  const open = $("place-add").getAttribute("aria-expanded") !== "true";
+  $("place-add").setAttribute("aria-expanded", open);
+  $("place-add").textContent = open ? "－ 동네 추가" : "＋ 동네 추가"; // 펴져 있을 때 누르면 닫힘
   draw(last);
 };
 $("place-edit").onclick = () => {

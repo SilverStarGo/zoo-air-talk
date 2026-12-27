@@ -66,7 +66,9 @@ main { padding: 0 14px; }
 .trend h2 { font-size: 1rem; }
 .legend { list-style: none; margin: 8px 0 6px; padding: 0; display: grid; grid-template-columns: repeat(auto-fill, minmax(100px, 1fr)); gap: 8px 0; font-size: .78rem; line-height: 1.35; color: var(--soft); }
 .key { display: inline-block; width: 14px; height: 3px; border-radius: 2px; margin-right: 6px; vertical-align: middle; }
-.legend li { display: flex; align-items: center; gap: 6px; }
+.legend button { position: relative; display: flex; align-items: center; gap: 6px; padding: 0; border: 0; background: none; color: inherit; font: inherit; text-align: left; cursor: pointer; }
+.picking button[aria-pressed="false"] { opacity: .45; }
+.legend button[aria-pressed="true"]::before { content: "−"; position: absolute; top: -5px; left: -5px; width: 16px; height: 16px; border-radius: 50%; background: #474d94; color: #fff; font-size: .8rem; font-weight: 700; line-height: 15px; text-align: center; }
 .legend .key { margin-right: 4px; }
 .head { flex: none; width: 32px; height: 32px; border-radius: 12px; background: var(--tint); overflow: hidden; }
 .head svg { display: block; }
@@ -78,7 +80,7 @@ main { padding: 0 14px; }
 @media (hover: hover) { /* 마우스가 있을 때만. 휴대폰은 누른 뒤에도 커진 채로 남을 수 있음 */
   .corner button:hover { background: rgb(214 216 240 / .95); transform: scale(1.18); }
   .minus:hover, .to-top:hover { transform: scale(1.18); }
-  .mine-buttons button:hover, .picker button:hover { position: relative; z-index: 1; transform: scale(1.1); }
+  .legend button:hover, .mine-buttons button:hover, .picker button:hover { position: relative; z-index: 1; transform: scale(1.1); }
   .more:hover { transform: scale(1.03); } /* 화면 폭만큼 넓어 조금만 */
 }
 .corner button[aria-expanded="true"] { padding: 0 14px; font-size: .82rem; font-weight: 600; }
@@ -166,7 +168,7 @@ main { padding: 0 14px; }
 
 @media (prefers-reduced-motion: no-preference) {
   html { scroll-behavior: smooth; }
-  button { transition: transform .2s cubic-bezier(.3, 1.6, .5, 1), background .2s; }
+  button { transition: transform .2s cubic-bezier(.3, 1.6, .5, 1), background .2s, opacity .2s; }
   .panel { transition: grid-template-rows .3s, visibility .3s; }
   .open .ranking li { animation: pop .45s cubic-bezier(.3, 1.6, .5, 1) backwards; }
   .open .ranking li:nth-child(2) { animation-delay: .06s; }

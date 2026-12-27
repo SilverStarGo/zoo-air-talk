@@ -10,6 +10,7 @@ const PAD = { left: 30, right: 12, top: 10, bottom: 22 };
 let chartData = null;
 let chartWidth = 0;
 let colorOf = {}; // 구 이름 → 선 색
+let picked = []; // 범례에서 누른 구. 비어 있으면 모두 그림
 
 function svgEl(tag, attrs, text) {
   const e = document.createElementNS("http://www.w3.org/2000/svg", tag);
@@ -53,11 +54,28 @@ function renderChart(history) {
     face.innerHTML = faceSvg(s.animal, null);
     const name = el("span");
     name.append(key, `(${s.animal})`, el("br"), s.station);
-    li.append(face, name);
+    const button = el("button");
+    button.type = "button";
+    button.dataset.station = s.station;
+    button.onclick = () => {
+      picked = picked.includes(s.station) ? picked.filter((x) => x !== s.station) : [...picked, s.station];
+      drawPicked();
+    };
+    button.append(face, name);
+    li.append(button);
     return li;
   }));
-  drawPlot(history, width);
-  drawTable(history);
+  picked = picked.filter((x) => history.series.some((s) => s.station === x)); // 언덕에서 뺀 구는 잊음
+  drawPicked();
+}
+
+// 누른 동물의 선만. 하나도 누르지 않았으면 모두
+function drawPicked() {
+  for (const b of $("legend").querySelectorAll("button")) b.setAttribute("aria-pressed", picked.includes(b.dataset.station));
+  $("legend").classList.toggle("picking", picked.length > 0);
+  const shown = { ...chartData, series: chartData.series.filter((s) => !picked.length || picked.includes(s.station)) };
+  drawPlot(shown, chartWidth);
+  drawTable(shown);
 }
 
 // 이미 그린 구는 색을 그대로 두고, 새로 들어온 구에 남은 색을 줌

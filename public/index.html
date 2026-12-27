@@ -72,6 +72,13 @@
         <summary>표로 보기</summary>
         <table id="trend-table"></table>
       </details>
+      <details class="as-table" id="collect" hidden>
+        <summary id="collect-main"></summary>
+        <p id="collect-detail"></p>
+        <p>최근 24시간 동안 종로구·강남구·영등포구를 15분마다 부른 결과예요. 실패해도 다음에 성공하면 지난 값을 함께 받아 그래프를 채워요.</p>
+        <p>추가한 동네의 값도 에어코리아의 실제 측정값이에요. 서울 전체를 한 번에 받아서 이 성공률에는 세지 않았어요.</p>
+        <p>숨톡이 값을 받아 온 기록을 직접 계산한 것이며, 측정소의 성능이 아니에요.</p>
+      </details>
     </section>
 
     <section class="room" aria-labelledby="room-title">
@@ -80,11 +87,6 @@
       <button class="more" id="more" type="button" aria-expanded="false" aria-controls="chat" hidden></button>
     </section>
 
-    <details class="info" id="collect" hidden>
-      <summary id="collect-main"></summary>
-      <p id="collect-detail"></p>
-      <p>해외에 있는 GitHub 실행기에서 부른 결과이며, 측정소의 성능이 아닙니다. 직접 계산한 값입니다.</p>
-    </details>
     <button class="to-top" id="to-top" type="button" aria-label="맨 위로" hidden>↑<br>TOP</button>
   </main>
 

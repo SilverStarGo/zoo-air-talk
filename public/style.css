@@ -106,6 +106,7 @@ main { padding: 0 14px; }
 .dot { stroke: var(--card); stroke-width: 2; }
 .tip { position: absolute; top: 6px; padding: 7px 10px; border-radius: 10px; background: #fff; box-shadow: 0 2px 10px rgb(45 46 71 / .2); font-size: .76rem; line-height: 1.5; white-space: nowrap; pointer-events: none; }
 .as-table { font-size: .8rem; }
+.as-table p { padding-bottom: 8px; line-height: 1.5; color: var(--soft); }
 .as-table summary { padding: 8px 0; cursor: pointer; color: var(--soft); }
 .as-table table { width: 100%; border-collapse: collapse; margin-bottom: 10px; font-variant-numeric: tabular-nums; }
 .as-table th, .as-table td { padding: 4px; text-align: right; border-top: 1px solid #e6e7f0; }

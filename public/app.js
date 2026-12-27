@@ -267,7 +267,7 @@ function renderPoses() {
 function renderCollect(c) {
   $("collect").hidden = !c; // 기록이 없거나 읽을 권한이 없으면 칸을 숨김
   if (!c) return;
-  $("collect-main").textContent = `최근 24시간 수집 성공률 ${c.ok_pct}%`;
+  $("collect-main").textContent = `기본 3곳 수집 성공률 ${c.ok_pct}%`;
   $("collect-detail").textContent = `${c.total}번 중 ${c.ok}번 성공 · 모든 측정소 실패 ${c.all_failed_rounds}회 (${c.rounds}회차 중)`;
 }
 

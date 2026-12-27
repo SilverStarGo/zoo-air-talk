@@ -105,10 +105,10 @@ def tomorrow_forecast(store, as_of: datetime) -> Optional[dict]:
     return {"date": f.target_date, "grade": f.grade, "overall": f.overall, "announced_at": _iso(f.announced_at)}
 
 
-def three_hours_later(cfg, store, as_of: datetime) -> Optional[dict]:
+def three_hours_later(cfg, store, as_of: datetime, others=()) -> Optional[dict]:
     """3시간 뒤 예상. city 표를 읽을 권한이 없으면 None이고, 화면은 이 칸만 숨깁니다."""
     try:
-        return predictions(cfg, store, as_of)
+        return predictions(cfg, store, as_of, others)
     except Exception as exc:  # noqa: BLE001  이 칸 때문에 화면 전체가 멈추지 않게
         print(f"[api/state] 예상을 만들지 못함: {type(exc).__name__}", file=sys.stderr)
         return None
@@ -237,7 +237,7 @@ def build_state(cfg, store, dialogue: Dialogue, as_of: datetime) -> dict:
         "headline_words": None if stopped else HEADLINE,  # 동물을 더하거나 뺀 화면은 제목을 app.js가 만듦
         "cards": cards,
         "districts": districts,
-        "prediction": three_hours_later(cfg, store, as_of),
+        "prediction": three_hours_later(cfg, store, as_of, [(c["station"], c["animal"]) for c in districts or []]),
         "forecast": tomorrow_forecast(store, as_of),
         "ranking": air_ranking(cfg, records, cards + districts, as_of) if records else None,
         "history": pm25_history(cfg, store, as_of),

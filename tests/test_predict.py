@@ -4,8 +4,8 @@ from datetime import datetime, timedelta
 import pytest
 import requests
 
-from src.models import KST, Record
-from src.predict import MIN_CITY, city_mean, district_records, fetch_city, predict, update_city
+from src.models import KST, CallResult, Record
+from src.predict import MIN_CITY, NO_GUESS, city_mean, district_records, fetch_city, keep_history, predict, update_city
 from src.web_api import three_hours_later
 
 T = datetime(2026, 12, 24, 16, 0, tzinfo=KST)
@@ -14,6 +14,11 @@ HOUR = timedelta(hours=1)
 
 def items(n, value="10", when="2026-12-24 16:00"):
     return [{"dataTime": when, "pm25Value": value}] * n
+
+
+def no_day(cfg, station):
+    """지난 하루 기록을 받지 못한 상황"""
+    return CallResult(station, T, None, None, "연결 오류", [])
 
 
 def test_city_mean():
@@ -59,10 +64,10 @@ def test_update_city_once_an_hour(cfg, any_store):
         return items(30, "20") + [{"stationName": "송파구", "dataTime": "2026-12-24 16:00", "pm25Value": "20", "khaiGrade": "2"}]
 
     for minute in (7, 22, 37, 52):
-        update_city(cfg, any_store, T + timedelta(minutes=minute), fetch)
+        update_city(cfg, any_store, T + timedelta(minutes=minute), fetch, no_day)
     assert len(calls) == 1 and any_store.city(T) == {T: 20.0}
     assert any_store.districts() == [Record("송파구", T, None, 20.0, 2)]
-    update_city(cfg, any_store, T + HOUR, fetch)  # 새 시각이면 다시
+    update_city(cfg, any_store, T + HOUR, fetch, no_day)  # 새 시각이면 다시
     assert len(calls) == 2
 
 
@@ -76,7 +81,7 @@ def test_update_city_again_until_late_district_arrives(cfg, any_store):
         return items(30) + [{"stationName": "강남구", "dataTime": f"2026-12-24 {when}", "pm25Value": "4", "khaiGrade": "1"}]
 
     for minute in (7, 22, 37):
-        update_city(cfg, any_store, T + timedelta(minutes=minute), fetch)
+        update_city(cfg, any_store, T + timedelta(minutes=minute), fetch, no_day)
     assert calls == ["15:00", "16:00"] and any_store.districts()[0].data_time == T
 
 
@@ -108,8 +113,8 @@ def own(now=9.0, d1=1.0, d3=3.0):
 
 def test_formula():
     mean24 = -4 / 24
-    expected = 9 + 1.376 - 0.055 * 9 - 0.160 * 1 - 0.119 * 3 + 0.058 * mean24 + 0.463 * 4 + 1.157 * 3
-    assert predict(T, own(), {T: 13.0, T - HOUR: 10.0}) == round(expected) == 15
+    expected = 9 + 1.336 - 0.068 * 9 - 0.107 * 1 - 0.103 * 3 + 0.068 * mean24 + 0.370 * 4 + 1.022 * 3
+    assert predict(T, own(), {T: 13.0, T - HOUR: 10.0}) == round(expected) == 14
     assert predict(T, own(1.0, 0, 0), {T: 1.0, T - HOUR: 40.0}) == 0  # 음수가 되지 않음
 
 
@@ -128,9 +133,48 @@ def test_screen_values(cfg, any_store):
     any_store.upsert_city(T - HOUR, 10.0)
     got = three_hours_later(cfg, any_store, T + timedelta(minutes=50))
     assert got["target_time"] == "2026-12-24T19:00:00+09:00"
-    assert [(i["station"], i["pm25"]) for i in got["items"]] == [("종로구", 15), ("강남구", None), ("영등포구", None)]
+    assert [(i["station"], i["pm25"]) for i in got["items"]] == [("종로구", 14), ("강남구", None), ("영등포구", None)]
     old = three_hours_later(cfg, any_store, T + 2 * HOUR)  # 오래된 재료로는 예상하지 않음
     assert old["target_time"] is None and all(i["pm25"] is None for i in old["items"])
+
+
+def test_other_districts_get_a_day_once_then_grow(cfg, any_store):
+    asked = []
+
+    def day(_, station):
+        asked.append(station)
+        raw = [{"dataTime": f"2026-12-24 {h:02}:00", "pm10Value": "1", "pm25Value": "9", "khaiGrade": "1"} for h in range(17)]
+        return CallResult(station, T, 200, 90.0, None, raw)
+
+    now = [Record(n, T, 1.0, 9.0, 1) for n in ("강남구", "마포구", "송파구")]
+    keep_history(cfg, any_store, now, T, no_day)  # 하루 치를 못 받으면 값도 넣지 않고 다음에 다시
+    assert any_store.records("송파구", T - 24 * HOUR) == []
+    keep_history(cfg, any_store, now, T, day)
+    assert asked == ["마포구", "송파구"] and len(any_store.records("송파구", T - 24 * HOUR)) == 17  # 기본 3곳은 따로 받음
+    keep_history(cfg, any_store, [Record("송파구", T + HOUR, 1.0, 12.0, 1)], T + HOUR, day)
+    assert len(asked) == 2 and any_store.latest_record("송파구").pm25 == 12.0
+
+
+def test_failed_day_is_asked_only_once_per_round(cfg, any_store):
+    asked = []
+
+    def fail(cfg, station):
+        asked.append(station)
+        return no_day(cfg, station)
+
+    any_store.upsert_records([Record("은평구", T - HOUR, 1.0, 9.0, 1)])
+    keep_history(cfg, any_store, [Record(n, T, 1.0, 9.0, 1) for n in ("마포구", "송파구", "은평구")], T, fail)
+    assert asked == ["마포구"] and any_store.latest_record("은평구").data_time == T  # 기록이 있는 구는 그대로 쌓임
+
+
+def test_screen_values_for_other_districts(cfg, any_store):
+    for name in ("송파구", *NO_GUESS):
+        any_store.upsert_records([Record(name, t, 1.0, v, 1) for t, v in own().items()])
+    any_store.upsert_city(T, 13.0)
+    any_store.upsert_city(T - HOUR, 10.0)
+    got = three_hours_later(cfg, any_store, T, [("송파구", "호랑이"), *((n, "고양이") for n in NO_GUESS)])["items"]
+    assert got[3] == {"station": "송파구", "animal": "호랑이", "pm25": 14}
+    assert all(i["pm25"] is None and i["no_guess"] for i in got[4:]) and len(got) == 3 + 1 + len(NO_GUESS)
 
 
 def test_page_survives_when_city_is_unreadable(cfg, any_store, capsys):

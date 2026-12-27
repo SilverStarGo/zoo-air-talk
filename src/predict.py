@@ -1,7 +1,7 @@
 """3시간 뒤 PM2.5 예상 (직접 계산한 참고용 값). 측정소의 지난 기록과 서울 전체 평균만 쓰는 간단한 계산식입니다.
 
 - 서울 전체 값은 "시도별 실시간 측정정보 조회"로 한 시간에 한두 번(25개 구가 다 올라올 때까지) 받습니다. 접속에 실패하면 2번까지 더 부르고, 그래도 안 되면 다음 바퀴에 다시 해 봅니다.
-- 식은 서울 열린데이터광장(OA-23044)의 2025-12~2026-11 기록으로 만들었습니다. 같은 방식으로 직전 1년 치를 써서 만든 식을
+- 식은 서울 열린데이터광장(OA-23044)의 2025-12~2026-11 기록(25개 구)으로 만들었습니다. 같은 방식으로 직전 1년 치를 써서 만든 식을
   2024년과 2026년 1~11월로 채점했을 때 평균 오차가 약 4로, "3시간 뒤에도 지금과 같다"보다 약 10% 작았습니다.
 - 갑자기 나빠지는 순간은 대부분 맞히지 못하므로 경고에는 쓰지 않습니다. 재료가 하나라도 없으면 예상하지 않습니다.
 """
@@ -10,11 +10,11 @@ from __future__ import annotations
 import logging
 import time
 from datetime import datetime, timedelta
-from typing import Optional
+from typing import Iterable, Optional
 
 import requests
 
-from src.collector import parse_data_time, to_float
+from src.collector import fetch_station, parse_data_time, parse_items, to_float
 from src.forecast import request_items
 from src.models import KST, Record
 
@@ -26,8 +26,9 @@ CITY_RETRIES = 2               # 접속 실패 때 더 부르는 횟수. 내내 
 MIN_CITY = 25                  # 서울 평균을 낼 때 필요한 측정소 수 (모두 약 40곳)
 MIN_DAY = 18                   # 하루 평균을 낼 때 필요한 시간 수 (24시간 중)
 # 3시간 동안의 변화 = 상수 + 아래 재료 × 무게
-CONST = 1.376
-WEIGHTS = {"now": -0.055, "d1": -0.160, "d3": -0.119, "mean24": 0.058, "city": 0.463, "city_d1": 1.157}
+CONST = 1.336
+WEIGHTS = {"now": -0.068, "d1": -0.107, "d3": -0.103, "mean24": 0.068, "city": 0.370, "city_d1": 1.022}
+NO_GUESS = ("구로구", "금천구")  # 채점에서 "지금과 같다"보다 5% 이상 정확하지 못해 예상하지 않는 구
 
 
 def city_mean(items: list[dict]) -> Optional[tuple[datetime, float]]:
@@ -68,7 +69,25 @@ def fetch_city(cfg, http=requests, sleep=time.sleep) -> list[dict]:
                          retries=CITY_RETRIES, sleep=sleep)
 
 
-def update_city(cfg, store, now: datetime, fetch=fetch_city) -> None:
+def keep_history(cfg, store, records: list[Record], now: datetime, fetch_day=fetch_station) -> None:
+    """예상에 쓸 다른 구의 시각별 값을 records에 쌓습니다. 지난 하루 기록이 하나도 없는 구는 측정소별 조회를 한 번만 불러
+    하루 치를 채웁니다. 실패하면 이번에는 더 부르지 않고, 그 구는 다음에 채우도록 값을 넣지 않습니다."""
+    failed = False
+    for r in records:
+        if r.station in {s.name for s in cfg.stations}:
+            continue
+        if not store.records(r.station, now - timedelta(hours=24)):
+            call = None if failed else fetch_day(cfg, r.station)
+            if call is None or not call.ok:
+                failed = True
+                continue
+            store.upsert_records(parse_items(call, None))
+        store.upsert_records([r])
+    if failed:
+        log.warning("다른 구의 지난 하루 기록을 다 채우지 못함. 다음에 다시 해 봅니다")
+
+
+def update_city(cfg, store, now: datetime, fetch=fetch_city, fetch_day=fetch_station) -> None:
     """이번 시각의 값을 다 받을 때까지만 불러서, 평균과 구별 값을 저장합니다. 늦게 올리는 구가 있으면 다음 바퀴에 또 부릅니다."""
     hour = now.astimezone(KST).replace(minute=0, second=0, microsecond=0)
     last = store.last_city_at()
@@ -82,7 +101,9 @@ def update_city(cfg, store, now: datetime, fetch=fetch_city) -> None:
     got = city_mean(items)
     if got:
         store.upsert_city(*got)
-    store.upsert_districts(district_records(items))
+    records = district_records(items)
+    store.upsert_districts(records)
+    keep_history(cfg, store, records, now, fetch_day)
 
 
 def predict(at: datetime, own: dict[datetime, Optional[float]], city: dict[datetime, float]) -> Optional[int]:
@@ -99,15 +120,18 @@ def predict(at: datetime, own: dict[datetime, Optional[float]], city: dict[datet
     return max(0, round(now + CONST + sum(WEIGHTS[k] * v for k, v in x.items())))
 
 
-def predictions(cfg, store, as_of: datetime) -> Optional[dict]:
-    """화면용 값. 서울 전체 기록이 아직 하나도 없으면 None(칸을 숨김), 재료가 빠진 측정소는 pm25가 None(예상 쉬는 중)."""
+def predictions(cfg, store, as_of: datetime, others: Iterable[tuple[str, str]] = ()) -> Optional[dict]:
+    """화면용 값. others는 화면에서 더할 수 있는 다른 구의 (이름, 동물). 서울 전체 기록이 아직 하나도 없으면 None(칸을 숨김), 재료가 빠진 측정소는 pm25가 None(예상 쉬는 중)."""
     at = store.last_city_at()
     if at is None:
         return None
     fresh = as_of - at < MAX_AGE
     city = store.city(at - timedelta(hours=1), at)
     items = []
-    for st in cfg.stations:
-        own = {r.data_time: r.pm25 for r in store.records(st.name, at - timedelta(hours=24), at)} if fresh else {}
-        items.append({"station": st.name, "animal": st.animal, "pm25": predict(at, own, city)})
+    for name, animal in [*((s.name, s.animal) for s in cfg.stations), *others]:
+        if name in NO_GUESS:
+            items.append({"station": name, "animal": animal, "pm25": None, "no_guess": True})
+            continue
+        own = {r.data_time: r.pm25 for r in store.records(name, at - timedelta(hours=24), at)} if fresh else {}
+        items.append({"station": name, "animal": animal, "pm25": predict(at, own, city)})
     return {"target_time": (at + AHEAD).isoformat() if fresh else None, "items": items}

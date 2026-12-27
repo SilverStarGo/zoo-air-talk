@@ -88,7 +88,33 @@ def test_build_state_chat_newest_first(cfg, store):
     assert chat[0]["text"] == "<b>알림</b>"  # 글은 그대로 두고, 화면이 textContent로 넣음
     assert chat[0]["who"] == "📢 알림" and chat[0]["station"] is None
     assert chat[1]["who"] == "🐻 곰" and chat[1]["station"] == "종로구" and chat[1]["time"] == "15:30"
-    assert chat[1]["unread"] == 1  # 강남구 토끼가 잠들어 있음
+    assert chat[1]["posted_at"] == "2026-12-23T15:30:00+09:00"
+    assert chat[1]["unread"] == 1 and chat[1]["unread_by"] == ["강남구"]  # 강남구 토끼가 잠들어 있음
+
+
+def test_added_districts_have_chart_and_chat(cfg, store):
+    store.upsert_districts([Record("송파구", T, 80.0, 55.0, 3)])
+    ago = lambda h: T - timedelta(hours=h)  # noqa: E731
+    store.upsert_records([Record("송파구", ago(25), 1.0, 9.0, 1), Record("송파구", ago(3), 1.0, 20.0, 2),
+                          Record("송파구", ago(1), None, None, None), Record("송파구", T, 80.0, 55.0, 3)])
+    dialogue = Dialogue(ROOT / "dialogue.yaml")
+    data = build_state(cfg, store, dialogue, T)
+    songpa = next(s for s in data["history"]["series"] if s["station"] == "송파구")
+    assert songpa["animal"] == DISTRICT_ANIMALS["송파구"] and songpa["values"][-4:] == [20.0, None, None, 55.0]
+    rows = [r for r in data["chat"] if r["station"] == "송파구"]  # 24시간 밖의 값은 말하지 않음
+    assert [(r["time"], r["kind"]) for r in rows] == [("16:00", "change"), ("16:00", "normal"), ("15:00", "normal"), ("13:00", "normal")]
+    assert rows[1]["text"] in dialogue.data["lines"]["호랑이"]["AIR_BAD"] and rows[2]["text"] in dialogue.data["lines"]["호랑이"]["MISSING"]
+    assert [r["time"] for r in data["chat"]][:4] == ["16:00", "16:00", "15:50", "15:30"]  # 기본 3곳의 대화와 시각 순으로 섞임
+    assert len({r["id"] for r in data["chat"]}) == len(data["chat"])
+    assert build_state(cfg, store, dialogue, T)["chat"] == data["chat"]  # 다시 만들어도 같은 대사
+
+
+def test_every_district_animal_has_lines():
+    dialogue = Dialogue(ROOT / "dialogue.yaml")
+    for animal in set(DISTRICT_ANIMALS.values()):
+        for state in ("AIR_OK", "AIR_BAD", "MISSING"):
+            assert dialogue.data["lines"][animal][state]
+        assert dialogue.data["change"]["up"][animal] and dialogue.data["change"]["down"][animal]
 
 
 # ---- 제목 ----
@@ -331,7 +357,7 @@ def test_page_puts_message_text_as_text_only():
     js = (PUBLIC / "app.js").read_text(encoding="utf-8")
     assert 'el("p", "text", r.text)' in js  # el(..., text) → textContent
     sinks = [line.strip() for line in js.splitlines() if "innerHTML =" in line]
-    assert sinks == ["pic.innerHTML = animalSvg(c.animal, c.state);", "face.innerHTML = faceSvg(card.animal, card.state);",
+    assert sinks == ["pic.innerHTML = animalSvg(c.animal, c.state);", "if (!more) face.innerHTML = faceSvg(card.animal, card.state);",
                      '$("forecast-face").innerHTML = faceSvg("토끼", null);',
                      "face.innerHTML = faceSvg(it.animal, null);", "face.innerHTML = crySvg(q.animal);",
                      'pic.innerHTML = animalSvg("곰", state);']

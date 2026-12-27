@@ -2,12 +2,14 @@
 // 가리키거나 누르면, 또는 좌우 화살표로 그 시각의 값을 보여 주고, 같은 값을 표로도 볼 수 있습니다.
 "use strict";
 
-const LINE_COLOR = { 곰: "#9a5b2e", 토끼: "#7a5cd6", 여우: "#e07a1a" }; // 색각 이상에서도 구분되는지 검사한 세 색
+const LINE_COLOR = { 곰: "#9a5b2e", 토끼: "#7a5cd6", 여우: "#e07a1a" }; // 기본 3곳의 색
+const COLORS = [...Object.values(LINE_COLOR), "#12a87a", "#bf2a7c"]; // 한 번에 5곳까지. 색각 이상에서도 구분되는지 검사한 다섯 색
 const CHART_H = 172;
 const PAD = { left: 30, right: 12, top: 10, bottom: 22 };
 
 let chartData = null;
 let chartWidth = 0;
+let colorOf = {}; // 구 이름 → 선 색
 
 function svgEl(tag, attrs, text) {
   const e = document.createElementNS("http://www.w3.org/2000/svg", tag);
@@ -41,11 +43,12 @@ function renderChart(history) {
   if (empty || (width === chartWidth && JSON.stringify(history) === JSON.stringify(chartData))) return; // 그대로면 다시 그리지 않음
   chartData = history;
   chartWidth = width;
+  pickColors(history.series);
 
   $("legend").replaceChildren(...history.series.map((s) => {
     const li = el("li");
     const key = el("span", "key");
-    key.style.background = LINE_COLOR[s.animal] || "#5c607c";
+    key.style.background = colorOf[s.station];
     const face = el("span", "head");
     face.innerHTML = faceSvg(s.animal, null);
     const name = el("span");
@@ -55,6 +58,16 @@ function renderChart(history) {
   }));
   drawPlot(history, width);
   drawTable(history);
+}
+
+// 이미 그린 구는 색을 그대로 두고, 새로 들어온 구에 남은 색을 줌
+function pickColors(series) {
+  const kept = Object.fromEntries(series.filter((s) => colorOf[s.station]).map((s) => [s.station, colorOf[s.station]]));
+  for (const s of series) {
+    const free = COLORS.filter((c) => !Object.values(kept).includes(c));
+    kept[s.station] ??= free.includes(LINE_COLOR[s.animal]) ? LINE_COLOR[s.animal] : free.pop();
+  }
+  colorOf = kept;
 }
 
 function drawPlot({ hours, series }, width) {
@@ -72,7 +85,7 @@ function drawPlot({ hours, series }, width) {
     if (Number(h.slice(11, 13)) % 6 === 0) svg.append(svgEl("text", { x: x(i), y: CHART_H - 5, "text-anchor": "middle" }, hourText(h)));
   });
   for (const s of series) {
-    const color = LINE_COLOR[s.animal] || "#5c607c";
+    const color = colorOf[s.station];
     for (const seg of segments(s.values)) {
       if (seg.length > 1) svg.append(svgEl("polyline", { points: seg.map(([i, v]) => `${x(i)},${y(v)}`).join(" "), class: "line", stroke: color }));
       else svg.append(svgEl("circle", { cx: x(seg[0][0]), cy: y(seg[0][1]), r: 3, fill: color })); // 앞뒤가 빈 값 하나
@@ -94,11 +107,11 @@ function drawPlot({ hours, series }, width) {
     cross.setAttribute("x2", x(at));
     cross.setAttribute("visibility", "visible");
     dots.replaceChildren(...series.filter((s) => s.values[at] !== null).map((s) =>
-      svgEl("circle", { cx: x(at), cy: y(s.values[at]), r: 4.5, class: "dot", fill: LINE_COLOR[s.animal] || "#5c607c" })));
+      svgEl("circle", { cx: x(at), cy: y(s.values[at]), r: 4.5, class: "dot", fill: colorOf[s.station] })));
     tip.replaceChildren(el("p", "", `${hours[at].slice(5, 10)} ${hourText(hours[at])}`), ...series.map((s) => {
       const row = el("p");
       const key = el("span", "key");
-      key.style.background = LINE_COLOR[s.animal] || "#5c607c";
+      key.style.background = colorOf[s.station];
       row.append(key, el("b", "", s.values[at] ?? "값 없음"), " " + s.station);
       return row;
     }));

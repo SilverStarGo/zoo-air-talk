@@ -3,7 +3,9 @@
 - 서울 전체 값은 "시도별 실시간 측정정보 조회"로 한 시간에 한두 번(25개 구가 다 올라올 때까지) 받습니다. 접속에 실패하면 2번까지 더 부르고, 그래도 안 되면 다음 바퀴에 다시 해 봅니다.
 - 식은 서울 열린데이터광장(OA-23044)의 2025-12~2026-11 기록(25개 구)으로 만들었습니다. 같은 방식으로 직전 1년 치를 써서 만든 식을
   2024년과 2026년 1~11월로 채점했을 때 평균 오차가 약 4로, "3시간 뒤에도 지금과 같다"보다 약 10% 작았습니다.
-- 갑자기 나빠지는 순간은 대부분 맞히지 못하므로 경고에는 쓰지 않습니다. 재료가 하나라도 없으면 예상하지 않습니다.
+- 갑자기 나빠지는 순간은 대부분 맞히지 못하므로 경고에는 쓰지 않습니다.
+- 빈 값은 앞뒤 값이나 서울 평균의 변화로 채우고, 측정소의 기록이 모자라면 서울 평균으로 계산합니다. 같은 기록에 빈 값을 일부러 만들어
+  채점했을 때 평균 오차는 4.13(빈 값 없음), 4.19~4.42(최근 1~6시간이 빔), 4.42(서울 평균만)였습니다.
 """
 from __future__ import annotations
 
@@ -28,7 +30,8 @@ MIN_DAY = 18                   # 하루 평균을 낼 때 필요한 시간 수 (
 # 3시간 동안의 변화 = 상수 + 아래 재료 × 무게
 CONST = 1.336
 WEIGHTS = {"now": -0.068, "d1": -0.107, "d3": -0.103, "mean24": 0.068, "city": 0.370, "city_d1": 1.022}
-NO_GUESS = ("구로구", "금천구")  # 채점에서 "지금과 같다"보다 5% 이상 정확하지 못해 예상하지 않는 구
+MAX_GAP = 6                    # 최근 값이 이 시간까지 비어도 서울 평균의 변화로 채움
+WEAK = ("구로구", "금천구")  # 채점에서 "지금과 같다"보다 5% 이상 정확하지 못해 "정확도 낮음"이라고 적는 구
 
 
 def city_mean(items: list[dict]) -> Optional[tuple[datetime, float]]:
@@ -106,32 +109,49 @@ def update_city(cfg, store, now: datetime, fetch=fetch_city, fetch_day=fetch_sta
     keep_history(cfg, store, records, now, fetch_day)
 
 
-def predict(at: datetime, own: dict[datetime, Optional[float]], city: dict[datetime, float]) -> Optional[int]:
-    """at에서 3시간 뒤의 PM2.5. own은 측정소의 시각별 값, city는 서울 평균. 재료가 하나라도 없으면 None."""
+def predict(at: datetime, own: dict[datetime, Optional[float]], city: dict[datetime, float]) -> tuple[int, bool]:
+    """(at에서 3시간 뒤의 PM2.5, 서울 평균으로만 계산했는지). own은 측정소의 시각별 값, city는 서울 평균이고 at의 값은 꼭 있어야 함."""
     def ago(h):
         return at - timedelta(hours=h)
 
-    now, before1, before3 = own.get(at), own.get(ago(1)), own.get(ago(3))
-    day = [v for h in range(24) if (v := own.get(ago(h))) is not None]
-    if None in (now, before1, before3, city.get(at), city.get(ago(1))) or len(day) < MIN_DAY:
-        return None
-    x = {"now": now, "d1": now - before1, "d3": now - before3, "mean24": sum(day) / len(day) - now,
+    known = [h for h in range(24) if own.get(ago(h)) is not None]
+    if len(known) < MIN_DAY or known[0] > MAX_GAP or any(ago(h) not in city for h in (1, *range(known[0] + 1))):
+        return max(0, round(city[at] + WEIGHTS["city_d1"] * (city[at] - city.get(ago(1), city[at])))), True
+    last = known[0]
+
+    def value(h):
+        if h in known:
+            return own[ago(h)]
+        if h < last:  # 최근 값이 빔: 마지막 값에 서울 평균의 변화를 더함
+            return own[ago(last)] + city[ago(h)] - city[ago(last)]
+        newer, older = max(k for k in known if k < h), min(k for k in known if k > h)  # 중간이 빔: 앞뒤 값의 사이
+        return own[ago(newer)] + (own[ago(older)] - own[ago(newer)]) * (h - newer) / (older - newer)
+
+    now = value(0)
+    x = {"now": now, "d1": now - value(1), "d3": now - value(3), "mean24": sum(own[ago(h)] for h in known) / len(known) - now,
          "city": city[at] - now, "city_d1": city[at] - city[ago(1)]}
-    return max(0, round(now + CONST + sum(WEIGHTS[k] * v for k, v in x.items())))
+    return max(0, round(now + CONST + sum(WEIGHTS[k] * v for k, v in x.items()))), False
 
 
 def predictions(cfg, store, as_of: datetime, others: Iterable[tuple[str, str]] = ()) -> Optional[dict]:
-    """화면용 값. others는 화면에서 더할 수 있는 다른 구의 (이름, 동물). 서울 전체 기록이 아직 하나도 없으면 None(칸을 숨김), 재료가 빠진 측정소는 pm25가 None(예상 쉬는 중)."""
+    """화면용 값. others는 화면에서 더할 수 있는 다른 구의 (이름, 동물). 서울 전체 기록이 아직 하나도 없으면 None(칸을 숨김),
+    서울 전체 기록이 오래됐으면 모두 pm25가 None(예상 쉬는 중). note는 숫자 아래에 적을 말."""
     at = store.last_city_at()
     if at is None:
         return None
     fresh = as_of - at < MAX_AGE
-    city = store.city(at - timedelta(hours=1), at)
+    city = store.city(at - timedelta(hours=MAX_GAP), at)
+    latest = {r.station: r for r in store.districts()}  # 서울 전체 값에는 기본 3곳의 새 값이 먼저 올 때가 있음
     items = []
     for name, animal in [*((s.name, s.animal) for s in cfg.stations), *others]:
-        if name in NO_GUESS:
-            items.append({"station": name, "animal": animal, "pm25": None, "no_guess": True})
-            continue
-        own = {r.data_time: r.pm25 for r in store.records(name, at - timedelta(hours=24), at)} if fresh else {}
-        items.append({"station": name, "animal": animal, "pm25": predict(at, own, city)})
+        item = {"station": name, "animal": animal, "pm25": None}
+        if fresh:
+            own = {r.data_time: r.pm25 for r in store.records(name, at - timedelta(hours=24), at)}
+            r = latest.get(name)
+            if r and own.get(r.data_time) is None:
+                own[r.data_time] = r.pm25
+            item["pm25"], by_city = predict(at, own, city)
+            if by_city or name in WEAK:
+                item["note"] = "서울 평균으로" if by_city else "정확도 낮음"
+        items.append(item)
     return {"target_time": (at + AHEAD).isoformat() if fresh else None, "items": items}

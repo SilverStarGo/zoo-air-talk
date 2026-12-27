@@ -244,6 +244,8 @@ $("ranking-button").onclick = () => { // 누를 때마다 펴고 접음
   $("ranking-button").setAttribute("aria-label", open ? "순위 닫기" : "순위 확인하기"); // 아이콘만 있을 때 화면 낭독기가 읽을 이름
 };
 
+$("to-top").onclick = () => scrollTo(0, 0);
+
 function renderPoses() {
   $("poses").replaceChildren(...POSES.map(([state, name, meaning]) => {
     const li = el("li");

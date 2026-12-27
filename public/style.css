@@ -127,7 +127,7 @@ main { padding: 0 14px; }
 .unread { display: block; line-height: 1.2; font-weight: 800; color: #7a4e00; }
 .k-system, .k-award { align-self: center; align-items: center; max-width: 92%; padding: 7px 14px; border-radius: 14px; background: rgb(255 255 255 / .55); font-size: .82rem; line-height: 1.4; }
 .k-award { background: #ffe9ae; }
-.more { display: block; width: 100%; margin: 0 0 8px; padding: 11px; border: 0; border-radius: 16px; background: var(--tint); color: var(--ink); font: inherit; font-size: .86rem; font-weight: 600; cursor: pointer; }
+.more { display: block; width: 100%; margin: 8px 0 0; padding: 11px; border: 0; border-radius: 16px; background: var(--tint); color: var(--ink); font: inherit; font-size: .86rem; font-weight: 600; cursor: pointer; }
 .empty { color: var(--soft); text-align: center; padding: 16px; }
 
 .info { margin-top: 10px; padding: 0 16px; border-radius: 16px; background: var(--card); font-size: .84rem; line-height: 1.5; }

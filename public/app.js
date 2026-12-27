@@ -67,7 +67,7 @@ function renderPlaces(cards, shown, districts) {
   $("mine-base").replaceChildren(`기본 ${cards.length}곳`, el("br"), cards.map((c) => c.station).join(" · "));
   const open = $("place-add").getAttribute("aria-expanded") === "true";
   $("mine-note").textContent = editing && shown.length === 1 ? "동물은 한 마리 이상 있어야 해요."
-    : open || shown.some((c) => districts.includes(c)) ? "추가한 동네는 한 시간에 한 번 받은 값이에요. 호출 한도 때문에 대화·그래프는 기본 3곳에만 있어요." : "";
+    : open || shown.some((c) => districts.includes(c)) ? "추가한 동네는 한 시간에 한 번 받은 값으로 말해요." : "";
   const pick = (label, onclick) => {
     const b = el("button", "", label);
     b.type = "button";
@@ -134,34 +134,57 @@ function renderCards(cards, asOf) {
   box.scrollLeft = left; // 1분마다 다시 그려도 보던 자리 유지
 }
 
+// "2026-12-27T17:07:00+09:00" → "오후 5:07"
+function clock(iso) {
+  const h = Number(iso.slice(11, 13));
+  return `${h < 12 ? "오전" : "오후"} ${h % 12 || 12}:${iso.slice(14, 16)}`;
+}
+
+// 진짜 단톡방처럼 최근 메시지가 맨 아래. rows는 최근 것부터 옴
 function renderChat(rows, cards) {
   const box = $("chat");
+  const top = box.scrollTop;
+  const atEnd = box.scrollHeight - box.clientHeight - top < 5;
   box.replaceChildren();
+  box.classList.toggle("open", chatOpen);
+  $("room-count").textContent = `동물 ${cards.length}마리`;
+  $("more").hidden = rows.length <= CHAT_FIRST;
   if (!rows.length) {
     box.append(el("li", "empty", "아직 메시지가 없어요"));
-    $("more").hidden = true;
     return;
   }
-  $("more").hidden = chatOpen || rows.length <= CHAT_FIRST;
-  $("more").textContent = `이전 대화 ${rows.length - CHAT_FIRST}개 더 보기`;
-  $("more").onclick = () => { chatOpen = true; renderChat(rows, cards); };
-  for (const r of chatOpen ? rows : rows.slice(0, CHAT_FIRST)) {
-    const li = el("li", "msg k-" + r.kind);
+  $("more").textContent = chatOpen ? "대화 접기" : `이전 대화 ${rows.length - CHAT_FIRST}개 더 보기`;
+  $("more").setAttribute("aria-expanded", chatOpen);
+  $("more").onclick = () => {
+    chatOpen = !chatOpen;
+    renderChat(rows, cards);
+  };
+  const list = rows.slice(0, chatOpen ? rows.length : CHAT_FIRST).reverse();
+  list.forEach((r, i) => {
+    const before = list[i - 1], after = list[i + 1];
+    const day = r.posted_at.slice(0, 10);
+    const newDay = before?.posted_at.slice(0, 10) !== day;
+    if (newDay) box.append(el("li", "day", new Date(day + "T00:00:00").toLocaleDateString("ko-KR", { year: "numeric", month: "long", day: "numeric", weekday: "long" })));
+    const more = !newDay && r.station && before.station === r.station; // 같은 동물이 이어서 말하면 얼굴과 이름은 한 번만
+    const li = el("li", "msg k-" + r.kind + (more ? " again" : ""));
     const time = el("span", "time");
-    if (r.unread) time.append(el("span", "unread", String(r.unread)));
-    time.append(r.time);
+    const unread = r.unread_by.filter((s) => cards.some((c) => c.station === s)).length;
+    if (unread) time.append(el("span", "unread", String(unread)));
+    if (!r.station || after?.station !== r.station || after.posted_at !== r.posted_at) time.append(clock(r.posted_at));
     const card = cards.find((c) => c.station === r.station);
     if (!card || r.kind === "award") { // 알림과 상 발표는 가운데에
       li.append(el("span", "", r.text), time);
     } else {
       const face = el("span", "face");
-      face.innerHTML = faceSvg(card.animal, card.state);
+      if (!more) face.innerHTML = faceSvg(card.animal, card.state);
       const bubble = el("div");
-      bubble.append(el("p", "who", `${card.animal} · ${card.station}`), el("p", "text", r.text));
+      if (!more) bubble.append(el("p", "who", `${card.station} ${card.animal}`));
+      bubble.append(el("p", "text", r.text));
       li.append(face, bubble, time);
     }
     box.append(li);
-  }
+  });
+  box.scrollTop = atEnd ? box.scrollHeight : top; // 최근 대화부터 보이고, 위로 올려 읽는 중이면 그 자리 유지
 }
 
 function renderPrediction(p) {
@@ -255,9 +278,12 @@ function draw(data) {
   renderCards(shown, data.as_of);
   renderPlaces(data.cards, shown, districts);
   renderPrediction(data.prediction && { ...data.prediction, items: shown.map((c) => data.prediction.items.find((it) => it.station === c.station)).filter(Boolean) });
-  renderChart(data.history && { ...data.history, series: data.history.series.filter(mine) });
+  renderChart(data.history && { ...data.history, series: shown.map((c) => data.history.series.find((s) => s.station === c.station)).filter(Boolean) });
   renderRanking(data.ranking, mine);
-  renderChat(data.chat.filter((r) => !r.station || mine(r)), shown);
+  // 언덕에 있는 동물의 대화만. 뺀 동물을 알리거나("영등포구 측정소의…") 찾는 말("여우 자?")도 뺌
+  const gone = data.cards.filter((c) => !mine(c));
+  renderChat(data.chat.filter((r) => (r.station ? mine(r) : gone.length < data.cards.length)
+    && !gone.some((c) => r.text.startsWith(c.station + " ") || r.text.startsWith(c.animal + " "))), shown);
 }
 
 async function load() {

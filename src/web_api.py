@@ -8,16 +8,17 @@ from __future__ import annotations
 
 import json
 import os
+import random
 import sys
 from datetime import datetime, timedelta
 from pathlib import Path
 from typing import Callable, Optional
 
 from src.app import (CHAT_LIMIT, FOOTER, LOOKBACK, STATE_LABEL, _config_path, _recent_spans, _time_line, _value_line,
-                     animal_cards, chat_rows)
+                     animal_cards, chat_rows, unread_counts)
 from src.config import load_config
 from src.dialogue import Dialogue
-from src.models import KST, Record, State
+from src.models import KST, Message, Record, State
 from src.predict import predictions
 from src.state import decide
 from src.store import StoreConnectionError, is_postgres_url
@@ -82,14 +83,14 @@ def collect_stats(store, as_of: datetime) -> Optional[dict]:
     }
 
 
-def pm25_history(cfg, store, as_of: datetime) -> dict:
-    """그래프용 최근 24시간 PM2.5. 값이 없거나 기록이 빠진 시간은 None이고, 채워 넣지 않습니다."""
+def pm25_history(cfg, store, as_of: datetime, others=()) -> dict:
+    """그래프용 최근 24시간 PM2.5. others는 다른 구의 (이름, 동물). 값이 없거나 기록이 빠진 시간은 None이고, 채워 넣지 않습니다."""
     end = as_of.astimezone(KST).replace(minute=0, second=0, microsecond=0)
     hours = [end - timedelta(hours=h) for h in range(HISTORY_HOURS, -1, -1)]
     series = []
-    for st in cfg.stations:
-        by_time = {r.data_time: r.pm25 for r in store.records(st.name, hours[0], as_of)}
-        series.append({"station": st.name, "animal": st.animal, "values": [by_time.get(h) for h in hours]})
+    for name, animal in [*((s.name, s.animal) for s in cfg.stations), *others]:
+        by_time = {r.data_time: r.pm25 for r in store.records(name, hours[0], as_of)}
+        series.append({"station": name, "animal": animal, "values": [by_time.get(h) for h in hours]})
     return {"hours": [_iso(h) for h in hours], "series": series}
 
 
@@ -137,6 +138,27 @@ def district_cards(cfg, records: list[Record], dialogue: Dialogue, as_of: dateti
                       "state_label": STATE_LABEL[state], "status_line": dialogue.status_line(state),
                       "pm10": r.pm10, "pm25": r.pm25, "khai_grade": r.khai_grade, "data_time": _iso(r.data_time)})
     return cards
+
+
+def district_messages(cfg, store, dialogue: Dialogue, as_of: datetime, others) -> list[Message]:
+    """다른 구의 최근 24시간 대사. 저장하지 않고, 쌓아 둔 시각별 값에서 볼 때마다 만듭니다. 구와 측정 시각으로 대사를
+    고르므로 다시 만들어도 같습니다. 올린 시각은 측정 시각이고, id는 저장된 메시지와 겹치지 않게 음수입니다."""
+    out: list[Message] = []
+    since = as_of - timedelta(hours=HISTORY_HOURS)
+    for name, animal in others:
+        records = store.records(name, since - timedelta(hours=cfg.thresholds.change_hours), as_of)
+        last_posts: dict[str, datetime] = {}
+        for i, r in enumerate(records):
+            if r.data_time < since:
+                continue
+            state = State.MISSING if r.pm25 is None else decide([], r, cfg.thresholds.air_bad_grades)
+            rng = random.Random(f"{name} {_iso(r.data_time)}")
+            out.append(Message(name, r.data_time, state, dialogue.pick(animal, state, rng), "normal", -len(out) - 1))
+            change = dialogue.change_line(animal, records[:i + 1], state, r.data_time, cfg, last_posts, rng)
+            if change:
+                last_posts[change[0]] = r.data_time
+                out.append(Message(name, r.data_time, state, change[1], "change", -len(out) - 1))
+    return out
 
 
 def air_ranking(cfg, records: list[Record], cards: list[dict], as_of: datetime) -> Optional[dict]:
@@ -226,10 +248,13 @@ def build_state(cfg, store, dialogue: Dialogue, as_of: datetime) -> dict:
         })
     spans = _recent_spans(store, as_of)
     messages = [m for m in store.messages(as_of - LOOKBACK, as_of) if m.kind != "award"][-CHAT_LIMIT:]  # 상은 화면에 없음
-    chat = [dict(r, station=m.station) for m, r in zip(messages, chat_rows(cfg, messages, spans, as_of))][::-1]
     stopped = stopped_notice(cfg, store, as_of)
     records = read_districts(store)
     districts = None if records is None else district_cards(cfg, records, dialogue, as_of)
+    others = [(c["station"], c["animal"]) for c in districts or []]
+    messages = sorted(messages + district_messages(cfg, store, dialogue, as_of, others), key=lambda m: m.posted_at)
+    unread = {s.name: unread_counts(messages, spans, [s.name], as_of) for s in cfg.stations}  # 화면에서 뺀 동물은 세지 않도록 누구인지 보냄
+    chat = [dict(r, station=m.station, posted_at=_iso(m.posted_at), unread_by=[s for s in unread if unread[s].get(m.id)]) for m, r in zip(messages, chat_rows(cfg, messages, spans, as_of))][::-1]
     return {
         "service_name": cfg.service_name,
         "as_of": _iso(as_of),
@@ -237,10 +262,10 @@ def build_state(cfg, store, dialogue: Dialogue, as_of: datetime) -> dict:
         "headline_words": None if stopped else HEADLINE,  # 동물을 더하거나 뺀 화면은 제목을 app.js가 만듦
         "cards": cards,
         "districts": districts,
-        "prediction": three_hours_later(cfg, store, as_of, [(c["station"], c["animal"]) for c in districts or []]),
+        "prediction": three_hours_later(cfg, store, as_of, others),
         "forecast": tomorrow_forecast(store, as_of),
         "ranking": air_ranking(cfg, records, cards + districts, as_of) if records else None,
-        "history": pm25_history(cfg, store, as_of),
+        "history": pm25_history(cfg, store, as_of, others),
         "chat": chat,
         "collect": collect_stats(store, as_of),
         "stopped_notice": stopped,

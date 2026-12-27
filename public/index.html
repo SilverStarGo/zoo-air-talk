@@ -71,9 +71,9 @@
     </section>
 
     <section class="room" aria-labelledby="room-title">
-      <h2 id="room-title">단톡방 <span class="hint">최근 메시지가 위에 옵니다</span></h2>
+      <h2 id="room-title">단톡방 <span class="hint" id="room-count"></span></h2>
+      <button class="more" id="more" type="button" aria-expanded="false" aria-controls="chat" hidden></button>
       <ol class="chat" id="chat"></ol>
-      <button class="more" id="more" type="button" hidden></button>
     </section>
 
     <details class="info" id="guide">
@@ -82,9 +82,9 @@
     </details>
 
     <details class="info">
-      <summary>추가한 동네에는 왜 대화가 없나요?</summary>
+      <summary>추가한 동네는 무엇이 다른가요?</summary>
       <p>측정소를 따로 부르는 조회는 하루 500번까지만 할 수 있어요. 15분마다 자세히 살피려면 종로구·강남구·영등포구 3곳이 한계예요.</p>
-      <p>서울의 다른 구는 한 시간에 한 번, 서울 전체를 한꺼번에 받아요. 이 값으로 동물의 표정, 순위, 예상만 정하고, 대화와 그래프는 없어요.</p>
+      <p>서울의 다른 구는 한 시간에 한 번, 서울 전체를 한꺼번에 받아요. 표정, 대화, 그래프, 예상을 모두 이 값으로 만들고, 대화에는 측정한 시각을 적어요. 답이 느린지는 기본 3곳에서만 살펴요.</p>
     </details>
 
     <details class="info" id="collect" hidden>

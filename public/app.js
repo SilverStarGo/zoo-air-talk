@@ -211,7 +211,7 @@ function renderForecast(f) {
 
 // 5위까지. 언덕에 있는 동물은 색으로 표시
 function renderRanking(r, mine) {
-  $("ranking").hidden = !r; // 서울 전체 값이 아직 없으면 칸을 숨김
+  $("ranking-button").hidden = $("ranking-box").hidden = !r; // 서울 전체 값이 아직 없으면 칸을 숨김
   if (!r) return;
   const rows = r.items.filter((it) => it.rank <= 5);
   const key = JSON.stringify([r.time, rows, r.quiet]);
@@ -237,12 +237,17 @@ function renderRanking(r, mine) {
   }));
 }
 
-$("ranking-button").onclick = () => { // 누를 때마다 펴고 접음
-  const open = $("ranking").classList.toggle("open");
-  $("ranking-button").setAttribute("aria-expanded", open);
-  $("ranking-button").textContent = open ? "순위 닫기" : "🏆";
-  $("ranking-button").setAttribute("aria-label", open ? "순위 닫기" : "순위 확인하기"); // 아이콘만 있을 때 화면 낭독기가 읽을 이름
-};
+// 오른쪽 위 버튼: 누를 때마다 펴고 접음. 하나를 펴면 다른 하나는 접힘
+const PANELS = [["help", "?", "안내"], ["ranking", "🏆", "순위"]];
+function togglePanel(picked) {
+  for (const [id, icon, name] of PANELS) {
+    const open = $(id + "-box").classList.toggle("open", id === picked && !$(id + "-box").classList.contains("open"));
+    $(id + "-button").setAttribute("aria-expanded", open);
+    $(id + "-button").textContent = open ? name + " 닫기" : icon;
+    $(id + "-button").setAttribute("aria-label", name + (open ? " 닫기" : " 보기")); // 아이콘만 있을 때 화면 낭독기가 읽을 이름
+  }
+}
+for (const [id] of PANELS) $(id + "-button").onclick = () => togglePanel(id);
 
 $("to-top").onclick = () => scrollTo(0, 0);
 

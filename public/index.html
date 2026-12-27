@@ -55,10 +55,14 @@
       <p>한국환경공단 에어코리아가 발표한 전국 예보 글을 그대로 옮겼습니다. 등급은 서울 전체의 하루 평균 예보이며, 동네마다 다를 수 있습니다.</p>
     </details>
 
-    <section class="ranking-fixed" id="ranking" aria-label="지금 공기 순위" hidden>
-      <button type="button" id="ranking-button" aria-expanded="false" aria-controls="ranking-box" aria-label="순위 확인하기">🏆</button>
-      <div class="ranking-box" id="ranking-box"><div><h2>지금 공기 순위</h2><p class="hint" id="ranking-note"></p><ol class="ranking" id="ranking-list"></ol><p class="quiet" id="ranking-quiet"></p></div></div>
-    </section>
+    <div class="corner">
+      <div class="corner-buttons">
+        <button type="button" id="help-button" aria-expanded="false" aria-controls="help-box" aria-label="안내 보기">?</button>
+        <button type="button" id="ranking-button" aria-expanded="false" aria-controls="ranking-box" aria-label="순위 보기" hidden>🏆</button>
+      </div>
+      <section class="panel" id="help-box" aria-label="안내"><div><h2>동물 표정은 무슨 뜻인가요?</h2><ul class="poses" id="poses"></ul><h2>추가한 동네는 무엇이 다른가요?</h2><p>측정소를 따로 부르는 조회는 하루 500번까지만 할 수 있어요. 15분마다 자세히 살피려면 종로구·강남구·영등포구 3곳이 한계예요.</p><p>서울의 다른 구는 한 시간에 한 번, 서울 전체를 한꺼번에 받아요. 표정, 대화, 그래프, 예상을 모두 이 값으로 만들고, 대화에는 측정한 시각을 적어요. 답이 느린지는 기본 3곳에서만 살펴요.</p></div></section>
+      <section class="panel" id="ranking-box" aria-label="지금 공기 순위" hidden><div><h2>지금 공기 순위</h2><p class="hint" id="ranking-note"></p><ol class="ranking" id="ranking-list"></ol><p class="quiet" id="ranking-quiet"></p></div></section>
+    </div>
 
     <section class="trend" id="trend" aria-labelledby="trend-title" hidden>
       <h2 id="trend-title">최근 24시간 초미세먼지 <span class="hint">PM2.5, ㎍/㎥</span></h2>
@@ -75,17 +79,6 @@
       <button class="more" id="more" type="button" aria-expanded="false" aria-controls="chat" hidden></button>
       <ol class="chat" id="chat"></ol>
     </section>
-
-    <details class="info" id="guide">
-      <summary>동물 표정은 무슨 뜻인가요?</summary>
-      <ul class="poses" id="poses"></ul>
-    </details>
-
-    <details class="info">
-      <summary>추가한 동네는 무엇이 다른가요?</summary>
-      <p>측정소를 따로 부르는 조회는 하루 500번까지만 할 수 있어요. 15분마다 자세히 살피려면 종로구·강남구·영등포구 3곳이 한계예요.</p>
-      <p>서울의 다른 구는 한 시간에 한 번, 서울 전체를 한꺼번에 받아요. 표정, 대화, 그래프, 예상을 모두 이 값으로 만들고, 대화에는 측정한 시각을 적어요. 답이 느린지는 기본 3곳에서만 살펴요.</p>
-    </details>
 
     <details class="info" id="collect" hidden>
       <summary id="collect-main"></summary>

@@ -43,6 +43,7 @@
       </summary>
       <p>숨톡이 직접 계산한 참고용 값이며, 공식 예보가 아닙니다. 측정소의 지난 기록과 서울 전체 평균으로, 마지막 측정에서 3시간 뒤를 계산합니다.</p>
       <p>지난 기록으로 시험했을 때 평균 4㎍/㎥쯤 틀렸고, "지금과 같다"고 보는 것보다 10%쯤 정확했어요. 공기가 갑자기 나빠지는 순간은 대부분 맞히지 못합니다.</p>
+      <p>구로구와 금천구는 시험에서 기준(5% 이상 더 정확)에 못 미쳐 예상하지 않아요.</p>
     </details>
 
     <details class="info forecast" id="forecast" hidden>
@@ -83,7 +84,7 @@
     <details class="info">
       <summary>추가한 동네에는 왜 대화가 없나요?</summary>
       <p>측정소를 따로 부르는 조회는 하루 500번까지만 할 수 있어요. 15분마다 자세히 살피려면 종로구·강남구·영등포구 3곳이 한계예요.</p>
-      <p>서울의 다른 구는 한 시간에 한 번, 서울 전체를 한꺼번에 받아요. 마지막 값으로 동물의 표정과 순위만 정하고, 대화·그래프·예상은 없어요.</p>
+      <p>서울의 다른 구는 한 시간에 한 번, 서울 전체를 한꺼번에 받아요. 이 값으로 동물의 표정, 순위, 예상만 정하고, 대화와 그래프는 없어요.</p>
     </details>
 
     <details class="info" id="collect" hidden>
@@ -93,6 +94,7 @@
     </details>
   </main>
 
+  <p class="toast" id="toast" role="status"></p>
   <footer class="foot" id="footer">출처: 한국환경공단 에어코리아</footer>
 
   <script src="/animals.js" defer></script>

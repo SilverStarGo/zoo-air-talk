@@ -37,6 +37,16 @@ function measuredAt(c, asOf) {
   return day + c.data_time.slice(11, 16);
 }
 
+const MAX_PLACES = 5; // 언덕에 둘 수 있는 동네 수
+
+let toastTimer;
+function toast(text) { // 잠깐 떴다 사라지는 알림
+  $("toast").textContent = text;
+  $("toast").classList.add("on");
+  clearTimeout(toastTimer);
+  toastTimer = setTimeout(() => $("toast").classList.remove("on"), 4000);
+}
+
 function changePlaces(key, station, on) {
   places[key] = places[key].filter((s) => s !== station).concat(on ? station : []);
   try { localStorage.setItem(PLACES_KEY, JSON.stringify(places)); } catch { /* 저장하지 못해도 지금 화면에는 반영 */ }
@@ -57,11 +67,12 @@ function renderPlaces(cards, shown, districts) {
   $("mine-base").replaceChildren(`기본 ${cards.length}곳`, el("br"), cards.map((c) => c.station).join(" · "));
   const open = $("place-add").getAttribute("aria-expanded") === "true";
   $("mine-note").textContent = editing && shown.length === 1 ? "동물은 한 마리 이상 있어야 해요."
-    : open || shown.some((c) => districts.includes(c)) ? "추가한 동네는 한 시간에 한 번 받은 값이에요. 호출 한도 때문에 대화·그래프·예상은 기본 3곳에만 있어요." : "";
+    : open || shown.some((c) => districts.includes(c)) ? "추가한 동네는 한 시간에 한 번 받은 값이에요. 호출 한도 때문에 대화·그래프는 기본 3곳에만 있어요." : "";
   const pick = (label, onclick) => {
     const b = el("button", "", label);
     b.type = "button";
-    b.onclick = onclick;
+    b.onclick = () => shown.length < MAX_PLACES ? onclick()
+      : toast(`동네는 ${MAX_PLACES}곳까지만 둘 수 있어요. "편집"에서 다른 동네를 빼면 추가할 수 있어요.`);
     return b;
   };
   const rest = [
@@ -152,13 +163,14 @@ function renderChat(rows, cards) {
 }
 
 function renderPrediction(p) {
-  $("prediction").hidden = !p?.items.length; // 서울 전체 기록이 없거나 기본 3곳을 모두 빼면 칸을 숨김
+  $("prediction").hidden = !p?.items.length; // 서울 전체 기록이 없으면 칸을 숨김
   if (!p?.items.length) return;
   const when = p.target_time ? `${Number(p.target_time.slice(11, 13))}시 예상` : "몇 시간 뒤 예상";
   $("prediction-title").replaceChildren(when + " PM2.5 ", el("span", "hint", "참고용 · 직접 계산"));
+  $("prediction-cells").style.setProperty("--n", p.items.length);
   $("prediction-cells").replaceChildren(...p.items.map((it) => {
     const cell = el("span", "", it.station);
-    cell.append(it.pm25 === null ? el("span", "rest", "예상 쉬는 중") : el("b", "", it.pm25));
+    cell.append(it.pm25 === null ? el("span", "rest", it.no_guess ? "예상 없음" : "예상 쉬는 중") : el("b", "", it.pm25));
     return cell;
   }));
 }
@@ -230,13 +242,17 @@ function draw(data) {
   const districts = data.districts || [];
   const chosen = [...data.cards.filter((c) => !places.hidden.includes(c.station)),
     ...places.added.map((name) => districts.find((d) => d.station === name)).filter(Boolean)];
+  if (chosen.length > MAX_PLACES) { // 전에 더 많이 골라 둔 기기는 앞의 5곳만 남김
+    chosen.length = MAX_PLACES;
+    places.added = chosen.filter((c) => districts.includes(c)).map((c) => c.station);
+  }
   const shown = chosen.length ? chosen : data.cards;
   const mine = (x) => shown.some((c) => c.station === x.station);
   const same = shown.length === data.cards.length && data.cards.every(mine);
   $("headline").textContent = (same || !data.headline_words ? data.headline : headlineFor(shown, data.headline_words)) || "";
   renderCards(shown, data.as_of);
   renderPlaces(data.cards, shown, districts);
-  renderPrediction(data.prediction && { ...data.prediction, items: data.prediction.items.filter(mine) });
+  renderPrediction(data.prediction && { ...data.prediction, items: shown.map((c) => data.prediction.items.find((it) => it.station === c.station)).filter(Boolean) });
   renderChart(data.history && { ...data.history, series: data.history.series.filter(mine) });
   renderRanking(data.ranking, mine);
   renderChat(data.chat.filter((r) => !r.station || mine(r)), shown);

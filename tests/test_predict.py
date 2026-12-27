@@ -66,6 +66,20 @@ def test_update_city_once_an_hour(cfg, any_store):
     assert len(calls) == 2
 
 
+def test_update_city_again_until_late_district_arrives(cfg, any_store):
+    whens = ["15:00", "16:00", "16:00"]  # 강남구가 16시 값을 늦게 올림
+    calls = []
+
+    def fetch(_):
+        when = whens[len(calls)]
+        calls.append(when)
+        return items(30) + [{"stationName": "강남구", "dataTime": f"2026-12-24 {when}", "pm25Value": "4", "khaiGrade": "1"}]
+
+    for minute in (7, 22, 37):
+        update_city(cfg, any_store, T + timedelta(minutes=minute), fetch)
+    assert calls == ["15:00", "16:00"] and any_store.districts()[0].data_time == T
+
+
 def test_district_records_keep_only_gu_and_overwrite(any_store):
     def it(name, value, when="2026-12-24 16:00", grade="3"):
         return {"stationName": name, "dataTime": when, "pm25Value": value, "khaiGrade": grade}

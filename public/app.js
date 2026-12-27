@@ -250,6 +250,7 @@ function togglePanel(picked) {
 for (const [id] of PANELS) $(id + "-button").onclick = () => togglePanel(id);
 
 $("to-top").onclick = () => scrollTo(0, 0);
+addEventListener("scroll", () => { $("to-top").hidden = scrollY < 200; }, { passive: true }); // 맨 위에서는 쓸 일이 없어 숨김
 
 function renderPoses() {
   $("poses").replaceChildren(...POSES.map(([state, name, meaning]) => {

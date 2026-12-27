@@ -137,8 +137,13 @@ main { padding: 0 14px; }
 .prediction { margin-top: 12px; }
 .prediction summary { list-style: none; font-size: .9rem; }
 .prediction summary::-webkit-details-marker { display: none; }
-.cells { display: grid; grid-template-columns: repeat(var(--n, 3), 1fr); margin-top: 6px; text-align: center; font-size: .78rem; font-weight: normal; color: var(--soft); }
+.cells { display: grid; grid-template-columns: repeat(var(--n, 3), 1fr); gap: 4px; margin-top: 6px; text-align: center; font-size: .78rem; font-weight: normal; color: var(--soft); }
 .cells b { display: block; font-size: 1.35rem; line-height: 1.3; color: var(--ink); }
+.mark.low { background: #ffedb8; }
+.mark.city { background: #cfe6f8; }
+.cells .mark { border-radius: 12px; }
+.why { display: flex; gap: 7px; margin-top: 7px; font-size: .74rem; font-weight: normal; line-height: 1.4; color: var(--soft); }
+.swatch { flex: none; width: 14px; height: 14px; margin-top: 2px; border-radius: 5px; }
 .rest { display: block; line-height: 1.75rem; }
 .forecast { margin-top: 12px; }
 .forecast summary { display: flex; align-items: center; gap: 11px; font-size: .95rem; list-style: none; }

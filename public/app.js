@@ -187,6 +187,12 @@ function renderChat(rows, cards) {
   box.scrollTop = top && top + box.scrollHeight - height; // 이전 대화를 읽는 중에 새 메시지가 위에 붙어도 보던 자리 유지
 }
 
+// 예상 칸의 배경 표시: note → [색 이름, 왜 그 색인지]
+const GUESS_NOTES = {
+  "정확도 낮음": ["low", "지난 기록으로 시험했을 때 정확도가 낮았어요"],
+  "서울 평균으로": ["city", "측정값이 오래 비어 서울 평균으로 계산했어요"],
+};
+
 function renderPrediction(p) {
   $("prediction").hidden = !p?.items.length; // 서울 전체 기록이 없으면 칸을 숨김
   if (!p?.items.length) return;
@@ -194,9 +200,18 @@ function renderPrediction(p) {
   $("prediction-title").replaceChildren(when + " PM2.5 ", el("span", "hint", "참고용 · 직접 계산"));
   $("prediction-cells").style.setProperty("--n", p.items.length);
   $("prediction-cells").replaceChildren(...p.items.map((it) => {
-    const cell = el("span", "", it.station);
-    cell.append(it.pm25 === null ? el("span", "rest", it.no_guess ? "예상 없음" : "예상 쉬는 중") : el("b", "", it.pm25));
+    const cell = el("span", it.note ? "mark " + GUESS_NOTES[it.note][0] : "", it.station);
+    cell.append(it.pm25 === null ? el("span", "rest", "예상 쉬는 중") : el("b", "", it.pm25));
     return cell;
+  }));
+  $("prediction-marks").replaceChildren(...Object.entries(GUESS_NOTES).flatMap(([note, [color, why]]) => {
+    const names = p.items.filter((it) => it.note === note).map((it) => it.station).join("·");
+    if (!names) return [];
+    const line = el("span", "why");
+    const text = el("span");
+    text.append(el("b", "", names), " " + why);
+    line.append(el("span", "swatch mark " + color), text);
+    return [line];
   }));
 }
 

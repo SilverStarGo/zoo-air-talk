@@ -140,11 +140,11 @@ function clock(iso) {
   return `${h < 12 ? "오전" : "오후"} ${h % 12 || 12}:${iso.slice(14, 16)}`;
 }
 
-// 진짜 단톡방처럼 최근 메시지가 맨 아래. rows는 최근 것부터 옴
+// 최근 메시지가 맨 위. rows도 최근 것부터 옴
 function renderChat(rows, cards) {
   const box = $("chat");
   const top = box.scrollTop;
-  const atEnd = box.scrollHeight - box.clientHeight - top < 5;
+  const height = box.scrollHeight;
   box.replaceChildren();
   box.classList.toggle("open", chatOpen);
   $("room-count").textContent = `동물 ${cards.length}마리`;
@@ -159,7 +159,7 @@ function renderChat(rows, cards) {
     chatOpen = !chatOpen;
     renderChat(rows, cards);
   };
-  const list = rows.slice(0, chatOpen ? rows.length : CHAT_FIRST).reverse();
+  const list = chatOpen ? rows : rows.slice(0, CHAT_FIRST);
   list.forEach((r, i) => {
     const before = list[i - 1], after = list[i + 1];
     const day = r.posted_at.slice(0, 10);
@@ -184,7 +184,7 @@ function renderChat(rows, cards) {
     }
     box.append(li);
   });
-  box.scrollTop = atEnd ? box.scrollHeight : top; // 최근 대화부터 보이고, 위로 올려 읽는 중이면 그 자리 유지
+  box.scrollTop = top && top + box.scrollHeight - height; // 이전 대화를 읽는 중에 새 메시지가 위에 붙어도 보던 자리 유지
 }
 
 function renderPrediction(p) {

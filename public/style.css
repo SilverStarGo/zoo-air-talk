@@ -116,7 +116,7 @@ main { padding: 0 14px; }
 
 .room h2 { font-size: 1.1rem; margin: 24px 8px 12px; }
 .hint { font-size: .75rem; font-weight: normal; }
-.chat { list-style: none; margin: 0; padding: 16px 12px 18px; display: flex; flex-direction: column; gap: 16px; border-radius: 22px; background: #d3d6f1; --soft: #4a4e6b; } /* 왼쪽 위 "숨톡" 글자색을 연하게 한 색 */
+.chat { list-style: none; margin: 0; padding: 16px 12px 18px; display: flex; flex-direction: column; gap: 16px; border-radius: 22px; background: #d3d6f1; --soft: #4a4e6b; } /* 왼쪽 위 "숨동네" 글자색을 연하게 한 색 */
 .chat.open { max-height: min(70vh, 600px); overflow-y: auto; } /* 펼쳐도 페이지가 길어지지 않게 안에서 스크롤 */
 .day { align-self: center; padding: 4px 12px; border-radius: 999px; background: rgb(255 255 255 / .55); color: var(--soft); font-size: .72rem; }
 .msg { display: flex; gap: 8px; align-items: flex-end; }

@@ -1,4 +1,4 @@
-// 숨톡 화면: /api/state를 1분마다 읽어 동물 풍경과 단톡방을 그립니다.
+// 숨동네 화면: /api/state를 1분마다 읽어 동물 풍경과 단톡방을 그립니다.
 // 메시지 글은 textContent로만 넣습니다(HTML로 해석하지 않음). innerHTML에는 animals.js가 만든 그림만 넣습니다.
 "use strict";
 

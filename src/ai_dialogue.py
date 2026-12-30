@@ -26,15 +26,15 @@ URL = "https://api.groq.com/openai/v1/chat/completions"
 MODEL = "openai/gpt-oss-120b"
 DAILY_LIMIT = 60            # 무료 한도는 하루 100번 (2026-12-29 확인). 나머지는 시험할 때 씀
 COUNT_KEY = "ai_calls"      # meta: "YYYY-MM-DD 부른 횟수" (KST)
-MAX_TOKENS = 1500           # 무료 한도는 분당 8,000, 하루 200,000토큰
+MAX_TOKENS = 3000           # 무료 한도는 분당 8,000, 하루 200,000토큰
 TIMEOUT_SEC = 20
 MAX_LEN = 40                # 대사 한 줄의 글자 수
 RECENT = 8                  # 같은 말을 피하려고 함께 보내는 최근 대화 수
 
 PERSONA = {
-    "곰": "느긋하고 무던하다. '음...' 하고 천천히 말한다.",
-    "토끼": "걱정이 많고 다정하다. 친구들을 챙긴다.",
-    "여우": "장난기가 많고 능청스럽다.",
+    "곰": "느긋하고 무던하다. '음...' 하고 천천히 말한다. 말투 예: '음... 창문 좀 열어 둘까', '콜록... 오늘은 집에 있을래'",
+    "토끼": "걱정이 많고 다정하다. 친구들을 챙긴다. 말투 예: '얘들아, 같이 걸을래?', '어떡해, 목이 따끔거려'",
+    "여우": "장난기가 많고 능청스럽다. '음...'은 쓰지 않는다. 말투 예: '나만 두고 나가기 없기~', '누가 하늘에 재 뿌렸어?'",
 }
 MEANING = {
     State.AIR_OK: "공기가 좋음 또는 보통",
@@ -47,6 +47,8 @@ SYSTEM = """너는 '숨동네' 단톡방의 대사를 쓰는 작가다. 서울 �
 규칙:
 - 한 줄에 5~30자. 자연스러운 한국어 구어체 반말. 동물의 성격을 살린다.
 - 원래 대사와 상태에 없는 사실을 지어내지 않는다. 날씨, 기온, 비, 예보, 시간, 장소를 새로 말하지 않는다.
+- 한국 사람이 단톡방에서 실제로 쓰는 말만 쓴다. 맞춤법이 틀리거나 뜻이 어색하면 더 쉬운 말로 고쳐 쓴다.
+- 말투 예는 분위기만 참고하고 그대로 베끼지 않는다.
 - 숫자, 영어, 이모지, 따옴표를 쓰지 않는다.
 - 건강이나 약에 관한 조언을 하지 않는다.
 - 최근 대화에 나온 표현을 되풀이하지 않는다.
@@ -85,7 +87,7 @@ def ask(items: list[dict], recent: list[str], key: str, http=requests) -> tuple[
             {"role": "user", "content": json.dumps({"최근 대화": recent, "바꿔 쓸 대사": items}, ensure_ascii=False)
              + f"\nlines에 바꿔 쓴 대사 {len(items)}개를 같은 순서로 넣는다. 동물 이름은 앞에 붙이지 않는다."},
         ],
-        "reasoning_effort": "low", "include_reasoning": False, "max_completion_tokens": MAX_TOKENS,
+        "reasoning_effort": "medium", "include_reasoning": False, "max_completion_tokens": MAX_TOKENS,
         "response_format": {"type": "json_schema",
                             "json_schema": {"name": "lines", "strict": True, "schema": schema}},
     })

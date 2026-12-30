@@ -147,7 +147,7 @@ function renderChat(rows, cards) {
   const height = box.scrollHeight;
   box.replaceChildren();
   box.classList.toggle("open", chatOpen);
-  $("room-count").textContent = `동물 ${cards.length}마리`;
+  $("room-count").textContent = `동물 ${cards.length}마리 · 일부 대사는 AI가 써요`;
   $("more").hidden = rows.length <= CHAT_FIRST;
   if (!rows.length) {
     box.append(el("li", "empty", "아직 메시지가 없어요"));

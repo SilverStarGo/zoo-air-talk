@@ -489,6 +489,10 @@ class Store:
         msg.id = cur.lastrowid
         return cur.lastrowid
 
+    def set_message_text(self, message_id: int, text: str) -> None:
+        self.conn.execute("UPDATE messages SET text = ? WHERE id = ?", (text, message_id))
+        self.conn.commit()
+
     def messages(self, since: datetime, until: Optional[datetime] = None) -> list[Message]:
         cond, args = self._range("posted_at", since, until)
         rows = self.conn.execute(f"SELECT * FROM messages WHERE {cond} ORDER BY posted_at, id", args).fetchall()

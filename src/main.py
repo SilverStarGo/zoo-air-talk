@@ -44,6 +44,7 @@ class Runner:
         sleep: Callable[[float], None] = time.sleep,
         on_new_day: Optional[Callable[[Store, datetime], None]] = None,
         extras: Optional[Callable[[Store, datetime], None]] = None,
+        rewrite: Optional[Callable[[Store, list[Message], datetime], None]] = None,
     ):
         self.cfg = cfg
         self.store = store
@@ -53,6 +54,7 @@ class Runner:
         self.sleep = sleep  # 다시 부르기 전에 기다리는 함수 (시험에서는 기다리지 않게 바꿈)
         self.on_new_day = on_new_day
         self.extras = extras  # 서울 전체 값과 공식 예보 받기 (발표용 재생과 시험에서는 없음)
+        self.rewrite = rewrite  # 이번 바퀴의 동물 대사를 AI로 다시 쓰기 (키가 있을 때만)
         # 변화 대사를 같은 방향으로 마지막에 올린 시각. --once로 매번 새로 시작해도 쉬는 시간이 지켜지도록 DB에도 둠
         self.last_change_posts: dict[str, dict] = self._load_change_posts()
         self.last_day = None
@@ -96,6 +98,11 @@ class Runner:
                 changed_to[st.name] = state
             posted.extend(msgs)
 
+        if self.rewrite and posted:
+            try:
+                self.rewrite(self.store, posted, now)
+            except Exception:  # 원래 대사가 이미 저장돼 있으므로 그대로 둠
+                log.exception("AI 대사 처리 중 오류")
         posted.extend(self._group_messages(now, changed_to, findings_by_station))
         self._maybe_new_day(now)
         if self.extras:
@@ -226,7 +233,7 @@ def main(argv: Optional[list[str]] = None) -> int:
     if not path.exists():
         path = Path("config.example.yaml")
     cfg = load_config(path)
-    from src import summary
+    from src import ai_dialogue, summary
     from src.forecast import update_forecast
     from src.predict import update_city
 
@@ -235,7 +242,7 @@ def main(argv: Optional[list[str]] = None) -> int:
         update_forecast(cfg, store, now)
 
     runner = Runner(cfg, open_store(cfg), on_new_day=lambda store, now: summary.on_new_day(store, now, cfg),
-                    extras=extras)
+                    extras=extras, rewrite=lambda store, msgs, now: ai_dialogue.rewrite(store, cfg, msgs, now))
     if args.once:
         for m in runner.run_cycle():
             print(f"[{m.kind}] {m.station or '알림'}: {m.text}")

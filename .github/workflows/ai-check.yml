@@ -1,0 +1,35 @@
+# AI 대사 시험: 견본 상황 4개의 대사를 Groq에 한 번씩 물어보고 결과를 실행 요약(notice)에 남깁니다.
+# 호출 4번 (무료 한도 하루 100번, 수집은 최대 60번). 에어코리아와 DB는 쓰지 않습니다.
+# 수동 실행과, 대사 코드를 고친 feat/ai- 브랜치를 푸시할 때만 돕니다.
+name: AI 대사 시험
+
+on:
+  workflow_dispatch:
+  push:
+    branches: ["feat/ai-*"]
+    paths: ["src/ai_dialogue.py", ".github/workflows/ai-check.yml"]
+
+permissions:
+  contents: read
+
+jobs:
+  ai-check:
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          persist-credentials: false
+
+      - uses: actions/setup-python@v7
+        with:
+          python-version: "3.12"
+          cache: pip
+
+      - name: 의존성 설치
+        run: pip install -r requirements.txt
+
+      - name: 견본 대사 써 보기 (호출 4번)
+        run: python -m src.ai_dialogue
+        env:
+          GROQ_API_KEY: ${{ secrets.GROQ_API_KEY }}
